@@ -439,14 +439,17 @@
         "根拠の節は、下位問いごとに「事実 → 推論 → 意見」の3段に分けて書く",
         "限定を落とさない",
         "同じ欄に `[反]` を付けて並べる",
-        "引く事実の番号・強さ・独立した出典の本数"
+        "引く事実の番号・強さ・独立した出典の本数",
+        "この推論にとっての役割(支／反)を付ける",
+        "並べた反証は、どれかの推論で扱う",
+        "tools/dr/fro_check.py"
       ],
       "copies": [
         {
           "file": ".claude/skills/dr-synth/SKILL.md"
         }
       ],
-      "enforced_by": "—(執筆時の型。機械強制はまだしない — E052 の推論台帳の昇格時に検討)"
+      "enforced_by": "tools/dr/fro_check.py(手動 + /dr-synth の手順。pre-commit にはまだ入れない)"
     },
     {
       "id": "ledger-before-prose",

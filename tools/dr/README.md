@@ -56,6 +56,8 @@
 | `validate_research.py` | 調査の2台帳(`questions.jsonl` / `sources.jsonl`)のスキーマ検証 | stdlib のみ |
 | `dr_coverage.py` | 網羅ゲート: 書かなかったことの穴(K1〜K5)。規約は docs/conventions/research.md | stdlib のみ |
 | `dr_outline.py` | 台帳から散文の骨組みを生成(判断はしない) | stdlib のみ |
+| `fro_check.py` | 事実→推論→意見(F/R/O)形式の検査: 推論の〔〕の本数を出典を畳んで再計算、「支持」に2本以上、並べただけの反証、台帳の stance との食い違い。推論の行が0件なら FAIL。規約は docs/conventions/research.md | stdlib のみ |
+| `test_fro_check.py` | 回帰テスト: fro_check.py | stdlib のみ |
 | `test_fail_closed.py` | 回帰テスト: 各ゲートが「何も確かめていない」状態で合格を返さないこと | stdlib のみ |
 
 ## 設計原則: fail-closed(0件で合格させない)

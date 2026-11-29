@@ -51,17 +51,20 @@ python3 "$DR/dr_outline.py" <exp>/reports/questions.jsonl
 - **根拠は事実・推論・意見に分ける。** 下位問いごとに次の型で書く:
   ```
   事実
-  F1. <限定つきの事実。モデル・条件・何件中何件・誰の研究か> (claim:cNNN)
-  F2. [反] <反証も同じ欄に並べる> (claim:cNNN)
+  - F1. <限定つきの事実。モデル・条件・何件中何件・誰の研究か> (claim:cNNN)
+  - F2. [反] <反証も同じ欄に並べる> (claim:cNNN)
   推論
-  R1. <結論>〔F1・F3 → 支持。独立2本〕
+  - R1. <結論>〔支 F1・F3／反 F2 → 支持。独立2本〕
+  - R2. <推論どうしの論理で言う結論>〔論理〕
   意見
-  O1. <書き手の判断>
+  - O1. <書き手の判断>
   ```
   事実の欄は**限定を落とさず**、出典の言い回しに近く書く(言い換えで範囲が広がる)。
-  推論は〔〕に引く事実の番号・強さ・独立した出典の本数を書く。分けて並べると飛躍が見える。
+  推論は〔〕に引く事実の番号・強さ・独立した出典の本数を書き、**この推論にとっての役割(支／反)を付ける**
+  (事実の `[反]` は問い単位の印で、推論によっては支えになる)。**並べた反証は、どれかの推論で扱う。**
+  書いたら形式を検査する: `python3 "$DR/fro_check.py" <レポート> --claims <claims.jsonl> --sources <sources.jsonl>`
   正本: ../../../docs/conventions/research.md「根拠は事実・推論・意見に分けて書く」
-  <!-- policy:fact-inference-opinion-split@ce5f9faa -->
+  <!-- policy:fact-inference-opinion-split@46299331 -->
 - **証拠の件数を数えてから述語を選ぶ。** 1件なら「1件確認されている」、2〜3件なら
   「この読みと整合する」。「実証されている」「交換されている」「〜に限る」「〜が原因」は
   それぞれ 一般化 / 同一主体内の遷移 / 網羅 / 因果 の主張なので、件数が足りなければ使わない。
@@ -83,6 +86,9 @@ python3 "$DR/dr_outline.py" <exp>/reports/questions.jsonl
 ### 4. 2つのゲートを順に通す(順序を守る)
 
 ```bash
+# ⓪ 形式 — 根拠が事実→推論→意見に分かれ、本数と役割が台帳と合うか
+python3 "$DR/fro_check.py" <exp>/reports/<レポート>.md --claims <exp>/reports/claims.jsonl --sources <exp>/reports/sources.jsonl
+
 # ① 網羅ゲート — 書かなかったことの穴(先にこちら)
 python3 "$DR/dr_coverage.py" <exp>/reports/questions.jsonl --prose <exp>/reports/<レポート>.md
 

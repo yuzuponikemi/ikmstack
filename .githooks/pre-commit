@@ -125,14 +125,16 @@ else
 fi
 
 if [ -f tools/dr/test_fail_closed.py ]; then
-  # 検証ゲートが「0件で合格」を返さないことの回帰テスト(E048 の照合0件 [OK] の再発防止)。
-  out=$("$PY" tools/dr/test_fail_closed.py 2>&1)
-  status=$?
+  # 検証ツールの回帰テスト(tools/dr/test_*.py を全部)。発端は E048 の照合0件 [OK]。
+  out=""; status=0
+  for t in tools/dr/test_*.py; do
+    o=$("$PY" "$t" 2>&1) || { status=1; out="$out$o"$'\n'; }
+  done
   if [ "$status" -ne 0 ]; then
     echo "$out"
     echo
-    echo "✗ 検証ゲートの fail-closed テストが落ちました(何も確かめていないのに合格を返すゲートがある)。"
-    echo "  → python3 tools/dr/test_fail_closed.py で確認。"
+    echo "✗ 検証ツールの回帰テストが落ちました(tools/dr/test_*.py)。"
+    echo "  → python3 tools/dr/test_fail_closed.py / test_fro_check.py で確認。"
     exit 1
   fi
   add "failclosed ✓"
