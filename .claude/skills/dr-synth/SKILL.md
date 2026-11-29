@@ -1,6 +1,6 @@
 ---
 name: dr-synth
-description: Turn the filled research ledgers into a reasoned report — generate the skeleton from questions/sources/claims, write the argument in the order conclusion→grounds→confidence→counter-evidence→open questions, then clear both gates (coverage first, then source verification). This is the write-up half of deep research, not a memo dump. Use when the collection is done and the investigation must become a coherent report ("調査をレポートにまとめて", "論証を組み立てて", "調査結果を整理して", "確度と反証も入れて書いて").
+description: Turn the filled research ledgers into a reasoned report — generate the skeleton from questions/sources/claims, write the argument in the order conclusion→grounds→confidence→counter-evidence→open questions, with grounds split per sub-question into facts (F, qualifiers kept, counter-evidence alongside) → inferences (R, citing fact numbers, strength and independent-source count) → opinions (O), then clear both gates (coverage first, then source verification). This is the write-up half of deep research, not a memo dump. Use when the collection is done and the investigation must become a coherent report ("調査をレポートにまとめて", "論証を組み立てて", "調査結果を整理して", "確度と反証も入れて書いて").
 ---
 
 # dr-synth — 台帳から論証を組み、散文にする
@@ -36,7 +36,8 @@ python3 "$DR/dr_outline.py" <exp>/reports/questions.jsonl
 節の順序は固定する。読み手が「結論 → なぜそう言えるか → どれだけ確かか」の順で読めるようにする:
 
 1. **問いと結論** — 主問いを再掲し、答えを先に書く。下位問いごとの答えを1行ずつ。
-2. **根拠** — 下位問いごとに、判断駆動の主張と出典。`(claim:cNNN)` マーカを打つ。
+2. **根拠** — 下位問いごとに **事実 → 推論 → 意見** の3段で書く(下の「書く」の1点目)。
+   事実の各行に `(claim:cNNN)` マーカを打つ。
 3. **確度** — `confidence` を根拠つきで書く。`low`/`medium` を `high` に化粧しない。
 4. **反証・留保** — `stance: refutes` / `neutral` の主張をここで扱う。
    **反証を脚注に追いやらない** — 独立した節に置く。
@@ -47,6 +48,20 @@ python3 "$DR/dr_outline.py" <exp>/reports/questions.jsonl
 
 ### 3. 書く(house style は既存規約に従う)
 
+- **根拠は事実・推論・意見に分ける。** 下位問いごとに次の型で書く:
+  ```
+  事実
+  F1. <限定つきの事実。モデル・条件・何件中何件・誰の研究か> (claim:cNNN)
+  F2. [反] <反証も同じ欄に並べる> (claim:cNNN)
+  推論
+  R1. <結論>〔F1・F3 → 支持。独立2本〕
+  意見
+  O1. <書き手の判断>
+  ```
+  事実の欄は**限定を落とさず**、出典の言い回しに近く書く(言い換えで範囲が広がる)。
+  推論は〔〕に引く事実の番号・強さ・独立した出典の本数を書く。分けて並べると飛躍が見える。
+  正本: ../../../docs/conventions/research.md「根拠は事実・推論・意見に分けて書く」
+  <!-- policy:fact-inference-opinion-split@ce5f9faa -->
 - **証拠の件数を数えてから述語を選ぶ。** 1件なら「1件確認されている」、2〜3件なら
   「この読みと整合する」。「実証されている」「交換されている」「〜に限る」「〜が原因」は
   それぞれ 一般化 / 同一主体内の遷移 / 網羅 / 因果 の主張なので、件数が足りなければ使わない。

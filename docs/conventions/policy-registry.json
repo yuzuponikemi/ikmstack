@@ -429,6 +429,26 @@
       "enforced_by": "—(執筆前チェック。機械強制はしない — 述語の強さは意味判定のため)"
     },
     {
+      "id": "fact-inference-opinion-split",
+      "title": "調査の根拠は下位問いごとに事実(F)→推論(R)→意見(O)に分け、推論は引く事実番号・強さ・独立本数を書く",
+      "canonical": {
+        "file": "docs/conventions/research.md",
+        "anchor": "根拠は事実・推論・意見に分けて書く"
+      },
+      "key_lines": [
+        "根拠の節は、下位問いごとに「事実 → 推論 → 意見」の3段に分けて書く",
+        "限定を落とさない",
+        "同じ欄に `[反]` を付けて並べる",
+        "引く事実の番号・強さ・独立した出典の本数"
+      ],
+      "copies": [
+        {
+          "file": ".claude/skills/dr-synth/SKILL.md"
+        }
+      ],
+      "enforced_by": "—(執筆時の型。機械強制はまだしない — E052 の推論台帳の昇格時に検討)"
+    },
+    {
       "id": "ledger-before-prose",
       "title": "調査は台帳を先に埋め、散文は台帳から導出する(事後の書き起こしにしない)",
       "canonical": {
