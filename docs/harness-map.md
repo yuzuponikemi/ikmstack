@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **19** / エージェント **1** / 規約ルール **21**(うち実行時強制 10) / pre-commit 関門 **7** / tools **23**
+スキル **19** / エージェント **1** / 規約ルール **21**(うち実行時強制 10) / pre-commit 関門 **8** / tools **23**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -104,8 +104,9 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | 3 | `python3 tools/dr/dr_gate_precommit.py` | 実験ごと opt-in の dr-audit 軽量ゲート(.dr-gate マーカのある実験だけ)。 |
 | 4 | `python3 tools/check_untraceable_numbers.py` | 実験ごと opt-in の「追跡できない数値」リンタ(.numbers-gate のある実験だけ)。 |
 | 5 | `python3 tools/policy_gate.py` | 規約の正本と写しのドリフト検査(1ルール=1正本+ピン留め)。 |
-| 6 | `python3 tools/harness_map.py --check` | ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。 |
-| 7 | `python3 tools/notebook_map.py` | ② 記録層の地図に手書きされた skill 一覧の鮮度検査。 |
+| 6 | `python3 tools/dr/test_fail_closed.py` | 検証ゲートが「0件で合格」を返さないことの回帰テスト(E048 の照合0件 [OK] の再発防止)。 |
+| 7 | `python3 tools/harness_map.py --check` | ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。 |
+| 8 | `python3 tools/notebook_map.py` | ② 記録層の地図に手書きされた skill 一覧の鮮度検査。 |
 
 <!-- gen:harness-map:gates:end -->
 
@@ -178,7 +179,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 |---|---|
 | `tools/check_report_figures.py` | check_report_figures.py — レポートの図リンクが「再生成出力先」を指すか検証(依存なし) |
 | `tools/check_untraceable_numbers.py` | check_untraceable_numbers.py -- flag empirical numbers that carry no provenance anchor. |
-| `tools/dr/`(10 scripts) | tools/dr — Deep Research 検証ツール (Phase 1 MVP) |
+| `tools/dr/`(11 scripts) | tools/dr — Deep Research 検証ツール (Phase 1 MVP) |
 | `tools/exp_artifact.py` | exp_artifact.py — 実験を「読み物 Artifact」にするための抽出と検査(依存なし) |
 | `tools/gen_readview.py` | gen_readview.py — 読みビュー(HTML)生成の共通ステップ。 |
 | `tools/harness_map.py` | harness_map.py — docs/harness-map.md の棚卸し(生成部)を再生成/検証する。 |

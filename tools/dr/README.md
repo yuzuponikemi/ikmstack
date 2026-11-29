@@ -56,6 +56,25 @@
 | `validate_research.py` | 調査の2台帳(`questions.jsonl` / `sources.jsonl`)のスキーマ検証 | stdlib のみ |
 | `dr_coverage.py` | 網羅ゲート: 書かなかったことの穴(K1〜K5)。規約は docs/conventions/research.md | stdlib のみ |
 | `dr_outline.py` | 台帳から散文の骨組みを生成(判断はしない) | stdlib のみ |
+| `test_fail_closed.py` | 回帰テスト: 各ゲートが「何も確かめていない」状態で合格を返さないこと | stdlib のみ |
+
+## 設計原則: fail-closed(0件で合格させない)
+
+検査対象が0件のとき、ゲートは**合格ではなく差し戻し**を返す。何も照合していない
+「OK」は、内部とつながっていない自己報告と同じで、合格に見えるぶん有害。
+
+- `ledger_to_prose_check.py` — 台帳に判断駆動の主張があるのに散文のマーカが0件なら **E0**。
+  マーカの ID 形式は決め打ちしない(`(claim:…)` の中身は何でも受け、台帳に無ければ E1)。
+  バッククォートで囲んだマーカ(`` `(claim:c004)` ``)は拾い、コード例の中のマーカ状文字列と
+  仮 ID(`cNNN` など)は数えない。
+- `dr_gate.py` — 判断駆動が0件の台帳(空・risk の付け忘れ)は受入不可。
+- `dr_coverage.py` — 決着対象の下位問いが0件(空・全 exploratory)なら受入不可。
+- `numeric_compare.py` — 件数を必ず出す。derived 0件は `[--]`、SKIP があれば `[WARN]`。
+  「全 derived 一致」とは書かない。
+
+発端: E048(2026-11-29)。並行収集で claim_id を `cA001` 形式にしたら、照合の正規表現が
+`c\d+` 決め打ちで1件も拾わず、照合0件のまま `[OK]` を返していた。
+新しいゲートを足すときも、**対象0件のテスト**を `test_fail_closed.py` に1つ足すこと。
 
 スキーマ定義は [`claims_schema.md`](claims_schema.md)。
 

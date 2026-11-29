@@ -43,7 +43,13 @@ def run_gate(records: list[dict], aql: float) -> tuple[bool, list[str]]:
     dd_refuted = [r for r in decision if status_of(r) == "refuted"]
     lines.append("## R1 判断駆動の全数検証")
     lines.append(f"  decision_driving 主張: {len(decision)} 件")
-    if dd_unverified:
+    if not decision:
+        # fail-closed: 判断駆動が0件の台帳は「検証済み」ではなく「何も検証していない」。
+        # 空の台帳・risk の付け忘れで受入可を出さない。
+        failed = True
+        lines.append("  [FAIL] decision_driving が0件(何も検証していない台帳を受入可にしない。"
+                     "判断を駆動する主張に risk: decision_driving を付けること)")
+    elif dd_unverified:
         failed = True
         lines.append(f"  [FAIL] 未検証/未到達が {len(dd_unverified)} 件:")
         for r in dd_unverified:

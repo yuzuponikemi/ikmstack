@@ -13,6 +13,8 @@
                   (例: 散文「8 µm (claim:c001)」だが台帳は 8.2 µm)
                   見るのは**マーカと同じ文・同じ箇条書き項目・同じ表セル**の中だけ。
                   境目(改行 / 。 / ! / ? / ; / 表の | )を越えた数値は拾わない
+  E0 照合0件   : 台帳に判断駆動の主張があるのに、散文のマーカが1件も無い
+                  (fail-closed。何も照合していないのに OK を返さない)
   W1 未追跡数値 : 数値+単位がどのマーカからも離れている(出典紐づけ漏れの疑い)
   W2 未使用主張 : 台帳の decision_driving が散文から一度も参照されない
 
@@ -32,7 +34,11 @@ from pathlib import Path
 from validate_ledger import load_and_validate
 from numeric_compare import compare, _decimals_of
 
-MARKER_RE = re.compile(r"\(claim:(c\d+)\)|\[\[(c\d+)\]\]")
+# claim_id の形は決め打ちしない(実例 E048: 並行収集で cA001 形式にしたら `c\d+` 決め打ちの
+# 正規表現が1件も拾わず、照合0件のまま [OK] を返した)。`(claim:…)` は書式が一意なので
+# 中身を何でも受け、台帳に無ければ E1 にする。`[[…]]` は Obsidian のリンクと衝突するので
+# 「c + 英字0個以上 + 数字」の形に限る。
+MARKER_RE = re.compile(r"\(claim:([^)\s]+)\)|\[\[(c[A-Za-z]*\d+)\]\]")
 # 数値+任意の単位(measurement っぽいものだけ拾う)
 NUM_UNIT_RE = re.compile(
     r"([-+]?\d[\d,]*\.?\d*)\s*(%|g|kg|mg|µg|µL|uL|mL|L|µm|um|mm|nm|JPY|円|V|h|min|s|℃)?",
@@ -98,13 +104,37 @@ def _is_hedged(prose: str, pos: int) -> bool:
     return any(w in para for w in HEDGE_WORDS)
 
 
+_CODE_RE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+# 記法の説明に出てくる仮の ID(cNNN / cXXX / c###)。マーカとして数えない。
+_PLACEHOLDER_ID_RE = re.compile(r"^c[A-Za-z]*?(N{2,}|X{2,}|#{2,})$")
+
+
+def _blank_code(prose: str) -> str:
+    """コードブロックとインラインコードの中身を同じ長さの空白に置き換える。
+
+    ただし **マーカ1個だけのインラインコード**(`` `(claim:c004)` ``)は残す — 台帳の
+    house style がマーカをバッククォートで囲んで書くため(E007・E010)。消すのは、
+    コード例や記法説明に紛れたマーカ状の文字列。位置を保つので E3 と段落判定はそのまま使える。
+    """
+    def repl(m: re.Match) -> str:
+        body = m.group(0)
+        inner = body.strip("`")
+        if MARKER_RE.fullmatch(inner):
+            return body
+        return re.sub(r"[^\n]", " ", body)
+    return _CODE_RE.sub(repl, prose)
+
+
 def check(prose: str, by_id: dict[str, dict]) -> tuple[list[str], list[str], dict]:
+    prose = _blank_code(prose)
     errors: list[str] = []
     warns: list[str] = []
     refs: list[str] = []
 
     for m in MARKER_RE.finditer(prose):
         cid = m.group(1) or m.group(2)
+        if _PLACEHOLDER_ID_RE.match(cid):
+            continue  # 記法説明の仮 ID(`(claim:cNNN)` など)
         refs.append(cid)
         claim = by_id.get(cid)
         if claim is None:
@@ -162,8 +192,15 @@ def check(prose: str, by_id: dict[str, dict]) -> tuple[list[str], list[str], dic
         if claim.get("risk") == "decision_driving" and cid not in referenced:
             warns.append(f"[W2] 未使用の判断駆動主張: {cid} {claim.get('subject')} / {claim.get('attribute')}")
 
+    # E0 照合0件: 何も確かめていないのに合格させない(fail-closed)
+    n_dd = sum(1 for c in by_id.values() if c.get("risk") == "decision_driving")
+    if not refs and n_dd:
+        errors.insert(0,
+            f"[E0] 照合0件: 台帳に判断駆動の主張が {n_dd} 件あるのに、散文に claim マーカが1件も無い"
+            "(マーカ未記入か、マーカの書式が認識されていない)")
+
     rate_total = len(refs)
-    rate_bad = len([e for e in errors if e.startswith(("[E1]", "[E2]", "[E3]"))])
+    rate_bad = len([e for e in errors if e.startswith(("[E1]", "[E2]", "[E3]"))])  # E0 は率に含めない
     stats = {"refs": rate_total, "bad": rate_bad,
              "rate": (rate_bad / rate_total) if rate_total else 0.0}
     return errors, warns, stats

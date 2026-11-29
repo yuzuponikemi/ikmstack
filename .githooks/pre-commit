@@ -124,6 +124,20 @@ else
   add "policy skip"
 fi
 
+if [ -f tools/dr/test_fail_closed.py ]; then
+  # 検証ゲートが「0件で合格」を返さないことの回帰テスト(E048 の照合0件 [OK] の再発防止)。
+  out=$("$PY" tools/dr/test_fail_closed.py 2>&1)
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "$out"
+    echo
+    echo "✗ 検証ゲートの fail-closed テストが落ちました(何も確かめていないのに合格を返すゲートがある)。"
+    echo "  → python3 tools/dr/test_fail_closed.py で確認。"
+    exit 1
+  fi
+  add "failclosed ✓"
+fi
+
 if [ -f docs/harness-map.md ]; then
   # ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。
   out=$("$PY" tools/harness_map.py --check 2>&1)
