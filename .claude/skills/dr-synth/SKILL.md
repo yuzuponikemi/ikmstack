@@ -54,7 +54,7 @@ python3 "$DR/dr_outline.py" <exp>/reports/questions.jsonl
   - F1. <限定つきの事実。モデル・条件・何件中何件・誰の研究か> (claim:cNNN)
   - F2. [反] <反証も同じ欄に並べる> (claim:cNNN)
   推論
-  - R1. <結論>〔支 F1・F3／反 F2 → 支持。独立2本〕
+  - R1. <結論>と見てよい。〔支 F1・F3／反 F2 → 出発点 high、格下げ 不一致1 → 確度 moderate〕
   - R2. <推論どうしの論理で言う結論>〔論理〕
   意見
   - O1. <書き手の判断>
@@ -65,6 +65,13 @@ python3 "$DR/dr_outline.py" <exp>/reports/questions.jsonl
   書いたら形式を検査する: `python3 "$DR/fro_check.py" <レポート> --claims <claims.jsonl> --sources <sources.jsonl>`
   正本: ../../../docs/conventions/research.md「根拠は事実・推論・意見に分けて書く」
   <!-- policy:fact-inference-opinion-split@46299331 -->
+- **推論の確度は理由を書いて下げる(GRADE 型)。** 出発点(介入・再現研究か、文書の記述そのものなら high、無ければ low)から、
+  間接性(範囲が広い)・不一致(反証)・不精確(出典2本未満・分母違い)・偏り(自社評価・循環・LLM 判定のみ)で
+  1〜2段下げる。下げない判断は `理由0(理由)` と書く。確度 = 出発点 − 格下げ。
+  **推論の文の末尾の述語は確度で決まる**: high「と言える」／moderate「と見てよい」／low「という読みと整合する」／
+  very_low「可能性がある」。強さの語を自分で選ばない。fro_check の G1〜G4 が検査する(間接性は宣言のみ)。
+  正本: ../../../docs/conventions/research.md「推論の確度は理由を書いて下げる」
+  <!-- policy:grade-style-certainty@c718ca6b -->
 - **証拠の件数を数えてから述語を選ぶ。** 1件なら「1件確認されている」、2〜3件なら
   「この読みと整合する」。「実証されている」「交換されている」「〜に限る」「〜が原因」は
   それぞれ 一般化 / 同一主体内の遷移 / 網羅 / 因果 の主張なので、件数が足りなければ使わない。

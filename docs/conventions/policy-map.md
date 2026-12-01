@@ -30,6 +30,7 @@
 | `refutation-search-record` | 反証探索は台帳に記録する(探して見つからなかったことを成果として残す)(実行時強制: tools/dr/dr_coverage.py (K3)) | docs/conventions/research.md「反証探索を記録する」 | .claude/skills/dr-collect/SKILL.md | `@e752a626` |
 | `inference-scope-discipline` | 推論の述語は証拠の件数に合わせる(消去法で残った説を結論にしない / 自分の台帳の反例を先に引く)(実行時強制: —(執筆前チェック。機械強制はしない — 述語の強さは意味判定のため)) | docs/conventions/research.md「推論の射程を証拠に合わせる」 | .claude/skills/dr-synth/SKILL.md<br>.claude/skills/dr-audit/references/dr_audit_protocol.md | `@72d2e63a` |
 | `fact-inference-opinion-split` | 調査の根拠は下位問いごとに事実(F)→推論(R)→意見(O)に分け、推論は引く事実番号・強さ・独立本数を書く(実行時強制: tools/dr/fro_check.py(手動 + /dr-synth の手順。pre-commit にはまだ入れない)) | docs/conventions/research.md「根拠は事実・推論・意見に分けて書く」 | .claude/skills/dr-synth/SKILL.md | `@46299331` |
+| `grade-style-certainty` | 推論の確度は GRADE 型で、出発点から理由(間接性・不一致・不精確・偏り)を書いて下げ、述語は確度で決める(実行時強制: tools/dr/fro_check.py (G1-G4; 間接性は書き手の宣言のみ)) | docs/conventions/research.md「推論の確度は理由を書いて下げる」 | .claude/skills/dr-synth/SKILL.md | `@c718ca6b` |
 | `ledger-before-prose` | 調査は台帳を先に埋め、散文は台帳から導出する(事後の書き起こしにしない) | docs/conventions/research.md「台帳を先に作る(散文は台帳から導出する)」 | .claude/skills/dr-collect/SKILL.md | `@deb0a7fb` |
 | `dr-coverage-gate` | 調査は網羅ゲート(dr_coverage.py)を受入ゲートより先に通す(実行時強制: tools/dr/dr_coverage.py) | docs/conventions/research.md「網羅ゲート」 | .claude/skills/dr-synth/SKILL.md | `@111ff218` |
 

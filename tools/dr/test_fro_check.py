@@ -75,6 +75,52 @@ expect("事実の行にマーカが無いと P4", any(x.startswith("[P4]") for x
 e, _ = run(GOOD.replace("〔支 F1・F2／反 F3 → 支持。独立2本〕", "〔支持〕"))
 expect("事実を引かない推論は P1", any(x.startswith("[P1]") for x in e))
 
+
+# --- GRADE 型の〔〕（出発点 − 格下げ = 確度） ---
+SOURCES["s5"] = {"source_id": "s5", "tier": "vendor"}
+CLAIMS["c005"] = {"claim_id": "c005", "question_id": "Q1", "stance": "supports", "source_id": "s5"}
+G = """## Q1 問い
+- F1. 事実A (claim:c001)
+- F2. 事実B (claim:c002)
+- F3. [反] 反証C (claim:c003)
+- R1. 結論Xと見てよい。〔支 F1・F2／反 F3 → 出発点 high、格下げ 不一致1 → 確度 moderate〕
+"""
+e, w = run(G)
+expect("GRADE: 正しい〔〕は ERROR 0 で、旧文法の警告も出ない", not e and not any(x.startswith("[W3]") for x in w))
+
+e, _ = run(G.replace("確度 moderate", "確度 high"))
+expect("GRADE G1: 出発点−格下げと確度が合わない", any(x.startswith("[G1]") for x in e))
+
+e, _ = run(G.replace("格下げ 不一致1", "格下げ なし").replace("確度 moderate", "確度 high").replace("と見てよい", "と言える"))
+expect("GRADE G2: 反を挙げたのに不一致を宣言しない", any(x.startswith("[G2]") and "不一致" in x for x in e))
+
+md = G.replace("支 F1・F2／", "支 F1／").replace("格下げ 不一致1", "格下げ 不一致1").replace("確度 moderate", "確度 moderate")
+e, _ = run(md)
+expect("GRADE G2: 独立1本なのに不精確を宣言しない", any(x.startswith("[G2]") and "不精確" in x for x in e))
+
+md = G.replace("- F2. 事実B (claim:c002)", "- F2. 事実B（利害関係者） (claim:c005)")
+e, _ = run(md)
+expect("GRADE G2: vendor の出典で偏りを宣言しない", any(x.startswith("[G2]") and "偏り" in x for x in e))
+
+md = G.replace("- F2. 事実B (claim:c002)", "- F2. 事実B（利害関係者） (claim:c005)").replace("不一致1", "不一致1・偏り0")
+e, _ = run(md)
+expect("GRADE G3: 0段の判断に理由が無い", any(x.startswith("[G3]") for x in e))
+
+md = G.replace("- F2. 事実B (claim:c002)", "- F2. 事実B（利害関係者） (claim:c005)").replace("不一致1", "不一致1・偏り0（自社に不利な結果）")
+e, _ = run(md)
+expect("GRADE: 0段に理由があれば通る", not e)
+e, _ = run(md.replace("（自社に不利な結果）", "(自社に不利な結果)"))
+expect("GRADE: 半角括弧の理由も受ける", not e)
+
+e, _ = run(G.replace("と見てよい", "と言える"))
+expect("GRADE G4: 確度 moderate なのに「と言える」", any(x.startswith("[G4]") for x in e))
+
+e, _ = run(G.replace("と見てよい", "は明らかだ"))
+expect("GRADE G4: 確度の述語が無い", any(x.startswith("[G4]") for x in e))
+
+e, w = run(GOOD)
+expect("旧文法は警告 W3（エラーではない）", not e and any(x.startswith("[W3]") for x in w))
+
 # fail-closed: 推論の行が0件なら FAIL
 with tempfile.TemporaryDirectory() as d:
     dp = Path(d)

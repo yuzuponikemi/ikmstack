@@ -452,6 +452,26 @@
       "enforced_by": "tools/dr/fro_check.py(手動 + /dr-synth の手順。pre-commit にはまだ入れない)"
     },
     {
+      "id": "grade-style-certainty",
+      "title": "推論の確度は GRADE 型で、出発点から理由(間接性・不一致・不精確・偏り)を書いて下げ、述語は確度で決める",
+      "canonical": {
+        "file": "docs/conventions/research.md",
+        "anchor": "推論の確度は理由を書いて下げる"
+      },
+      "key_lines": [
+        "推論の強さは、本数で選ぶのではなく、出発点から理由を書いて下げて決める",
+        "下げない判断は `0` と(理由)を必ず書く",
+        "確度** = 出発点 − 格下げの合計",
+        "推論の文の末尾の述語は確度で決まる"
+      ],
+      "copies": [
+        {
+          "file": ".claude/skills/dr-synth/SKILL.md"
+        }
+      ],
+      "enforced_by": "tools/dr/fro_check.py (G1-G4; 間接性は書き手の宣言のみ)"
+    },
+    {
       "id": "ledger-before-prose",
       "title": "調査は台帳を先に埋め、散文は台帳から導出する(事後の書き起こしにしない)",
       "canonical": {

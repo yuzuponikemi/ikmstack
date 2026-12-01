@@ -19,6 +19,13 @@
   P6 台帳で stance=refutes の主張を `[反]` 無しで並べている、またはその逆（台帳と表記の食い違い）
   W1 どの推論にも引かれていない事実（警告）
 
+  GRADE 型の〔〕（推奨。docs/conventions/research.md「推論の確度は理由を書いて下げる」）:
+    〔支 F1・F2／反 F5 → 出発点 high、格下げ 不一致1・偏り0（自社に不利な結果） → 確度 moderate〕
+  G1 出発点 − 格下げ = 確度 ／ G2 機械で検出できる理由（不精確・不一致・偏り）の宣言漏れ ／
+  G3 0段の判断に理由 ／ G4 推論の文の述語が確度に対応する（high「と言える」moderate「と見てよい」
+  low「という読みと整合する」very_low「可能性がある」）
+  W3 旧文法（強さを本数で書く）
+
 終了コード: 0 = ERROR なし / 1 = ERROR あり / 2 = 入力エラー
 """
 from __future__ import annotations
@@ -52,6 +59,16 @@ R_RE = re.compile(r"^- (R\d+)\.\s*(.*)$")
 MARK_RE = re.compile(r"\(claim:(c[A-Za-z]*\d+)\)")
 BRACKET_RE = re.compile(r"〔([^〕]*)〕")
 FREF_RE = re.compile(r"F(\d+)")
+
+# GRADE 型の確度（E052-R004 から昇格）。〔支 … → 出発点 high、格下げ 不一致1・不精確1 → 確度 low〕
+LV = {"high": 4, "高": 4, "moderate": 3, "中": 3, "low": 2, "低": 2, "very_low": 1, "ごく低": 1}
+LV_NAME = {4: "high", 3: "moderate", 2: "low", 1: "very_low"}
+LV_RE = r"(very_low|high|moderate|low|ごく低|高|中|低)"
+# 確度ごとに推論の文の末尾に置く述語（書き手は強さの語を自分で選ばない）
+PHRASE = {4: "と言える", 3: "と見てよい", 2: "という読みと整合する", 1: "可能性がある"}
+REASONS = {"間接性": "indirectness", "不一致": "inconsistency", "不精確": "imprecision", "偏り": "risk_of_bias"}
+DOWN_RE = re.compile(r"(間接性|不一致|不精確|偏り)(?:のおそれ)?\s*(\d)\s*(（[^）]*）|\([^)]*\))?")
+
 
 # 〔〕内の語 → strength（強い語から順に照合）
 STRENGTH_WORDS = [("確立", "established"), ("支持", "supported"), ("整合", "consistent_with"),
@@ -96,6 +113,53 @@ def stated_strength(br: str) -> str | None:
     if re.search(r"\d+\s*研究", br):
         return "suggests"  # 「1研究」とだけ書いた場合は、本数の明示として扱い強さは最低限に置く
     return None
+
+
+def check_grade(q, rid, text, br, m_start, roots, ctr_f, sup, F, claims, by_sid) -> list[str]:
+    """GRADE 型の〔〕を検査する。
+
+    G1 出発点 − 格下げの合計 が、書いた確度と一致する（very_low より下には落ちない）
+    G2 機械で検出できる格下げの理由が宣言されている
+       不精確: 支える事実の独立した出典が2本未満／不一致: 反を挙げている／
+       偏り: 支える事実の出典に tier=vendor（利害関係者）がある
+       （間接性は台帳に範囲の注釈が無いので検出しない。書き手が宣言する）
+    G3 0段（下げない判断）には（理由）を付ける
+    G4 推論の文の末尾の述語が、確度に対応する述語になっている
+    """
+    e: list[str] = []
+    start = LV[m_start.group(1)]
+    downs = {}
+    for name, lv, why in DOWN_RE.findall(br):
+        downs[name] = (int(lv), why)
+        if int(lv) == 0 and not why:
+            e.append(f"[G3] {q} {rid}: {name}0（下げない判断）に（理由）が無い")
+    m_fin = re.search(r"確度\s*" + LV_RE, br)
+    if not m_fin:
+        e.append(f"[G1] {q} {rid}: 〔〕に「確度 X」が無い")
+        return e
+    final = LV[m_fin.group(1)]
+    calc = max(1, start - sum(lv for lv, _ in downs.values()))
+    if calc != final:
+        e.append(f"[G1] {q} {rid}: 出発点 {LV_NAME[start]} − 格下げ {sum(lv for lv, _ in downs.values())} = {LV_NAME[calc]} だが、確度 {LV_NAME[final]} と書いている")
+    need = {}
+    if len(roots) < 2:
+        need["不精確"] = f"独立 {len(roots)} 本"
+    if ctr_f:
+        need["不一致"] = f"反 {'・'.join(ctr_f)}"
+    vendors = sorted({claims[c]["source_id"] for x in sup for c in F[x]["claims"]
+                      if c in claims and by_sid.get(claims[c].get("source_id") or "", {}).get("tier") == "vendor"})
+    if vendors:
+        need["偏り"] = f"利害関係者の出典 {vendors}"
+    for name, why in need.items():
+        if name not in downs:
+            e.append(f"[G2] {q} {rid}: 格下げの理由「{name}」を宣言していない（{why}）。下げないなら {name}0（理由）と書く")
+    body = text.split("〔")[0]
+    if PHRASE[final] not in body:
+        e.append(f"[G4] {q} {rid}: 確度 {LV_NAME[final]} の述語「{PHRASE[final]}」が推論の文に無い")
+    for lv, ph in PHRASE.items():
+        if lv > final and ph in body and ph != PHRASE[final] and not (lv == 4 and PHRASE[final] in body):
+            e.append(f"[G4] {q} {rid}: 確度 {LV_NAME[final]} なのに、より強い述語「{ph}」を使っている")
+    return e
 
 
 def check(secs: dict, claims: dict, by_sid: dict) -> tuple[list[str], list[str]]:
@@ -147,6 +211,12 @@ def check(secs: dict, claims: dict, by_sid: dict) -> tuple[list[str], list[str]]
                 warns.append(f"[P2w] {q} {rid}: 出典IDでは {len(roots)} 本だが、著者重複として {n_stated} 本と申告（出典台帳では著者の重なりを判定できない）")
             elif n_stated is not None and n_stated != len(roots):
                 errs.append(f"[P2] {q} {rid}: 〔〕は {n_stated} 本だが、引いた事実の出典を畳むと {len(roots)} 本 {sorted(roots)}")
+            m_start = re.search(r"出発点\s*" + LV_RE, br)
+            if m_start:
+                grade_errs = check_grade(q, rid, r["text"], br, m_start, roots, ctr_f, sup, F, claims, by_sid)
+                errs.extend(grade_errs)
+                continue
+            warns.append(f"[W3] {q} {rid}: 旧文法（強さを本数で書く）。〔… → 出発点 X、格下げ … → 確度 Y〕に書き換えを推奨")
             st = stated_strength(br)
             if st == "supported" and len(roots) < 2:
                 errs.append(f"[P3] {q} {rid}: 「支持」だが独立した出典は {len(roots)} 本")
