@@ -121,6 +121,43 @@ expect("GRADE G4: 確度の述語が無い", any(x.startswith("[G4]") for x in e
 e, w = run(GOOD)
 expect("旧文法は警告 W3（エラーではない）", not e and any(x.startswith("[W3]") for x in w))
 
+
+# --- 範囲(scope)・研究デザイン(design)・偏りの印(flags)・型 ---
+CLAIMS["c011"] = {"claim_id": "c011", "question_id": "Q2", "stance": "supports", "source_id": "s1",
+                  "scope": {"models": ["A"], "environments": ["6中5"]}, "design": "intervention"}
+CLAIMS["c012"] = {"claim_id": "c012", "question_id": "Q2", "stance": "supports", "source_id": "s2",
+                  "scope": {"models": ["B"]}, "design": "observational", "flags": ["circular"]}
+S2 = """## Q2 問い
+- F1. 事実 (claim:c011)
+- R1. 結論と言える。〔支 F1 → 範囲 models=A; environments=6中5 → 出発点 high、格下げ 不精確0（定義どおりの1研究） → 確度 high〕
+"""
+e, _ = run(S2)
+expect("範囲: 支える事実の範囲内なら通る", not e)
+
+e, _ = run(S2.replace("environments=6中5", "environments=*"))
+expect("範囲: '*' に広げると間接性を要求(G2)", any(x.startswith("[G2]") and "間接性" in x for x in e))
+
+e, _ = run(S2.replace("models=A;", "models=A,Z;"))
+expect("範囲: 前提に無い値を足すと間接性を要求(G2)", any(x.startswith("[G2]") and "間接性" in x for x in e))
+
+md = S2.replace("models=A,Z;", "models=A;").replace("models=A;", "models=A,Z;").replace("格下げ 不精確0（定義どおりの1研究）", "格下げ 不精確0（定義どおりの1研究）・間接性1（Z は類推）").replace("確度 high", "確度 moderate").replace("と言える", "と見てよい")
+e, _ = run(md)
+expect("範囲: 間接性を宣言すれば通る", not e)
+
+S3 = S2.replace("(claim:c011)", "(claim:c012)").replace("models=A; environments=6中5", "models=B")
+e, _ = run(S3)
+expect("研究デザイン: 観察研究だけで出発点 high は G5", any(x.startswith("[G5]") for x in e))
+expect("偏りの印: circular があれば偏りを要求(G2)", any(x.startswith("[G2]") and "偏り" in x for x in e))
+
+e, _ = run(S2.replace("結論と言える", "この効果は A に限られると言える"))
+expect("型: 網羅の語があるのに型を宣言しないと G6", any(x.startswith("[G6]") for x in e))
+e, _ = run(S2.replace("結論と言える", "この効果は A に限られると言える").replace("→ 範囲", "→ 型 限定、範囲"))
+expect("型: 型 限定 と範囲を書けば通る", not any(x.startswith("[G6]") for x in e))
+e, _ = run(S2.replace("結論と言える", "X が原因と言える"))
+expect("型: 因果の語があるのに 型 因果 が無いと G6", any(x.startswith("[G6]") for x in e))
+e, _ = run(S3.replace("結論と言える", "X が原因と言える").replace("→ 範囲", "→ 型 因果、範囲"))
+expect("型: 因果なのに介入研究が無く確度を下げないと G6", any(x.startswith("[G6]") and "介入" in x for x in e))
+
 # fail-closed: 推論の行が0件なら FAIL
 with tempfile.TemporaryDirectory() as d:
     dp = Path(d)

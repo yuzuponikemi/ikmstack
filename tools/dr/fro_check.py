@@ -24,6 +24,10 @@
   G1 出発点 − 格下げ = 確度 ／ G2 機械で検出できる理由（不精確・不一致・偏り）の宣言漏れ ／
   G3 0段の判断に理由 ／ G4 推論の文の述語が確度に対応する（high「と言える」moderate「と見てよい」
   low「という読みと整合する」very_low「可能性がある」）
+  G5 範囲・研究デザインの整合(台帳に scope / design があるとき) ／
+  G6 型: 結論の文に網羅の語(限られる・すべて・常に…)や因果の語(原因…)があれば 型 一般化／限定／因果 を宣言する。
+     因果は介入研究が要る。一般化・限定は 範囲 を書く。
+  範囲の書き方: 〔支 F1・F2 → 範囲 models=A,B; tasks=C → 出発点 …〕。支える事実の scope の和を越えれば間接性を要求
   W3 旧文法（強さを本数で書く）
 
 終了コード: 0 = ERROR なし / 1 = ERROR あり / 2 = 入力エラー
@@ -115,6 +119,28 @@ def stated_strength(br: str) -> str | None:
     return None
 
 
+BIAS_FLAGS = {"vendor_self_eval", "circular", "llm_judge_only", "coauthor_overlap"}
+HIGH_DESIGNS = {"intervention", "replication", "document"}
+# 結論の文に紛れる「網羅」「因果」の語。型の宣言が無いまま使うと G6。
+# 語の照合は予想した語しか捕まえない(E052-R001)。これは型の宣言を促す網で、言い過ぎ全般の検出ではない。
+SCOPE_WORDS = ("限られる", "に限る", "だけである", "のみである", "すべての", "全ての", "常に", "必ず", "例外なく", "一般に")
+CAUSE_WORDS = ("原因", "引き起こ", "によって生じ", "のためである", "せいで", "に依存する", "に左右される")
+FORMS = {"存在", "比較", "一般化", "限定", "因果", "不在", "記述"}
+
+
+def parse_scope(br: str) -> dict[str, list[str]] | None:
+    """〔… 範囲 models=A,B; tasks=C …〕を読む。無ければ None。"""
+    m = re.search(r"範囲\s+([^→〕]+?)(?:\s*→|$)", br)
+    if not m:
+        return None
+    out: dict[str, list[str]] = {}
+    for part in re.split(r"[;；]", m.group(1)):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            out[k.strip()] = [x.strip() for x in re.split(r"[,，、]", v) if x.strip()]
+    return out or None
+
+
 def check_grade(q, rid, text, br, m_start, roots, ctr_f, sup, F, claims, by_sid) -> list[str]:
     """GRADE 型の〔〕を検査する。
 
@@ -150,6 +176,42 @@ def check_grade(q, rid, text, br, m_start, roots, ctr_f, sup, F, claims, by_sid)
                       if c in claims and by_sid.get(claims[c].get("source_id") or "", {}).get("tier") == "vendor"})
     if vendors:
         need["偏り"] = f"利害関係者の出典 {vendors}"
+    # 範囲・研究デザイン・偏りの印(台帳に scope / design / flags があるときだけ見る)
+    sup_claims = [claims[c] for x in sup for c in F[x]["claims"] if c in claims]
+    inf_scope = parse_scope(br)
+    if inf_scope is not None:
+        have: dict[str, set] = {}
+        for c in sup_claims:
+            for k, v in (c.get("scope") or {}).items():
+                have.setdefault(k, set()).update(v)
+        if not have:
+            e.append(f"[G5] {q} {rid}: 範囲を宣言したが、支える事実の台帳に scope が無い(間接性を確かめられない)")
+        else:
+            extra = [f"{k}={v}" for k, vs in inf_scope.items() for v in vs
+                     if "*" not in have.get(k, set()) and v not in have.get(k, set())]
+            if extra:
+                lv = 2 if any(v.endswith("=*") for v in extra) else 1
+                need["間接性"] = f"支える事実の範囲に無い {extra}"
+                if "間接性" in downs and downs["間接性"][0] < lv:
+                    e.append(f"[G2] {q} {rid}: 間接性は {lv} 段以上({extra})")
+    designs = {c.get("design") for c in sup_claims if c.get("design")}
+    if designs and start == 4 and not designs & HIGH_DESIGNS:
+        e.append(f"[G5] {q} {rid}: 出発点 high だが、支える事実の研究デザインは {sorted(designs)}(介入・再現・文書の記述が無い)")
+    flags = sorted({f for c in sup_claims for f in (c.get("flags") or []) if f in BIAS_FLAGS})
+    if flags:
+        need.setdefault("偏り", f"偏りの印 {flags}")
+    # 型(結論の文の網羅・因果)
+    body0 = text.split("〔")[0]
+    m_form = re.search(r"型\s*(" + "|".join(FORMS) + ")", br)
+    form = m_form.group(1) if m_form else None
+    if any(w in body0 for w in SCOPE_WORDS) and form not in ("一般化", "限定"):
+        e.append(f"[G6] {q} {rid}: 結論の文に網羅の語があるのに、〔〕で 型 一般化／型 限定 を宣言していない")
+    if any(w in body0 for w in CAUSE_WORDS) and form != "因果":
+        e.append(f"[G6] {q} {rid}: 結論の文に因果の語があるのに、〔〕で 型 因果 を宣言していない")
+    if form == "因果" and designs and "intervention" not in designs and start - sum(lv for lv, _ in downs.values()) > 1:
+        e.append(f"[G6] {q} {rid}: 型 因果 だが、支える事実に介入研究が無い(確度は very_low まで下げる)")
+    if form in ("一般化", "限定") and inf_scope is None:
+        e.append(f"[G6] {q} {rid}: 型 {form} には〔〕に 範囲 を書く(何についての一般化・限定かを機械で確かめる)")
     for name, why in need.items():
         if name not in downs:
             e.append(f"[G2] {q} {rid}: 格下げの理由「{name}」を宣言していない（{why}）。下げないなら {name}0（理由）と書く")

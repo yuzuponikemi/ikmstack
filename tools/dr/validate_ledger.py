@@ -42,6 +42,10 @@ class Issue:
         return f"[{self.level}] L{self.line} ({cid}): {self.msg}"
 
 
+DESIGNS = {"intervention", "replication", "observational", "document", "review", "critique", "definition"}
+FLAGS = {"vendor_self_eval", "circular", "llm_judge_only", "coauthor_overlap", "preprint"}
+
+
 def _check_record(rec: dict, line: int, issues: list[Issue]) -> None:
     cid = rec.get("claim_id", "")
 
@@ -50,6 +54,22 @@ def _check_record(rec: dict, line: int, issues: list[Issue]) -> None:
 
     def warn(msg: str) -> None:
         issues.append(Issue("WARN", line, cid, msg))
+
+    # --- 範囲・研究デザイン・偏りの印(任意。調査では判断駆動に推奨) ---
+    # 推論の「間接性」(範囲を広げすぎ)を fro_check が機械で検出するための材料。
+    # 正本: docs/conventions/research.md「主張に範囲と研究デザインを持たせる」
+    sc = rec.get("scope")
+    if sc is not None:
+        if not isinstance(sc, dict) or not all(isinstance(k, str) and isinstance(v, list)
+                                                and all(isinstance(x, str) for x in v) for k, v in sc.items()):
+            err("scope は {次元: [値, …]} の dict(値は文字列のリスト)")
+    if rec.get("design") is not None and rec.get("design") not in DESIGNS:
+        err(f"design は {sorted(DESIGNS)} のいずれか (実際: {rec.get('design')!r})")
+    fl = rec.get("flags")
+    if fl is not None and (not isinstance(fl, list) or any(f not in FLAGS for f in fl)):
+        err(f"flags は {sorted(FLAGS)} の部分リスト (実際: {fl!r})")
+    if rec.get("risk") == "decision_driving" and rec.get("claim_type") == "fact" and rec.get("question_id") and sc is None:
+        warn("調査の判断駆動の事実に scope が無い(推論の間接性を機械で検出できない)")
 
     # --- 必須・型 ---
     for field in ("claim_id", "subject", "attribute"):

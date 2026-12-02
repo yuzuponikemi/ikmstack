@@ -64,6 +64,16 @@ DR="$(cat ~/.ikmstack/install-path)/tools/dr"
 `fact` は `verbatim_quote`(逐語引用)・`source_url`・`source_accessed` が必須。
 判断を駆動する数値は `risk: decision_driving` にする。
 
+**判断駆動の事実には、範囲・研究デザイン・偏りの印も書く**(読みながら書けば手間はほぼ増えない):
+- `scope` — `{"models":[…],"tasks":[…],"conditions":[…]}` など。**出典が限っている限定は全部書く**
+  (「6環境中5環境」「最も強いモデルでは」「GPT-4o-mini で最大」のような限定を書き漏らさない)
+- `design` — `intervention` / `replication` / `observational` / `document` / `review` / `critique` / `definition`
+- `flags` — `vendor_self_eval`(利害関係者の自己評価)/ `circular` / `llm_judge_only` / `coauthor_overlap` / `preprint`
+
+推論の範囲がこれを越えたとき、`/dr-synth` の検査(fro_check)が「間接性」の格下げを要求できる。
+正本: ../../../docs/conventions/research.md「主張に範囲と研究デザインを持たせる」
+<!-- policy:claim-scope-design@2498efc1 -->
+
 ### 5. 反証探索(必須)
 
 **支持証拠が揃った時点で止めない。** 作業仮説を**否定する側**を意図的に探し、結果を台帳に残す:

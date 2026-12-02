@@ -452,6 +452,24 @@
       "enforced_by": "tools/dr/fro_check.py(手動 + /dr-synth の手順。pre-commit にはまだ入れない)"
     },
     {
+      "id": "claim-scope-design",
+      "title": "判断駆動の事実に scope(範囲)・design(研究デザイン)・flags(偏りの印)を収集の段で書く",
+      "canonical": {
+        "file": "docs/conventions/research.md",
+        "anchor": "主張に範囲と研究デザインを持たせる"
+      },
+      "key_lines": [
+        "収集の段で、判断駆動の事実には `scope`(範囲)・`design`(研究デザイン)・`flags`(偏りの印)を書く",
+        "出典が限っている限定は全部書く"
+      ],
+      "copies": [
+        {
+          "file": ".claude/skills/dr-collect/SKILL.md"
+        }
+      ],
+      "enforced_by": "tools/dr/validate_ledger.py(型の検査、欠落は WARN)+ fro_check.py(G2/G5 が使う)"
+    },
+    {
       "id": "grade-style-certainty",
       "title": "推論の確度は GRADE 型で、出発点から理由(間接性・不一致・不精確・偏り)を書いて下げ、述語は確度で決める",
       "canonical": {
@@ -462,14 +480,15 @@
         "推論の強さは、本数で選ぶのではなく、出発点から理由を書いて下げて決める",
         "下げない判断は `0` と(理由)を必ず書く",
         "確度** = 出発点 − 格下げの合計",
-        "推論の文の末尾の述語は確度で決まる"
+        "推論の文の末尾の述語は確度で決まる",
+        "結論の文に網羅の語(限られる・すべて・常に…)や因果の語(原因…)を使うなら"
       ],
       "copies": [
         {
           "file": ".claude/skills/dr-synth/SKILL.md"
         }
       ],
-      "enforced_by": "tools/dr/fro_check.py (G1-G4; 間接性は書き手の宣言のみ)"
+      "enforced_by": "tools/dr/fro_check.py (G1-G6)"
     },
     {
       "id": "ledger-before-prose",

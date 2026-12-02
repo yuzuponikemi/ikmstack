@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **19** / エージェント **1** / 規約ルール **23**(うち実行時強制 12) / pre-commit 関門 **7** / tools **23**
+スキル **19** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **7** / tools **23**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -138,7 +138,8 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `refutation-search-record` | 反証探索は台帳に記録する(探して見つからなかったことを成果として残す) | docs/conventions/research.md | `tools/dr/dr_coverage.py (K3)` |
 | `inference-scope-discipline` | 推論の述語は証拠の件数に合わせる(消去法で残った説を結論にしない / 自分の台帳の反例を先に引く) | docs/conventions/research.md | `—(執筆前チェック。機械強制はしない — 述語の強さは意味判定のため)` |
 | `fact-inference-opinion-split` | 調査の根拠は下位問いごとに事実(F)→推論(R)→意見(O)に分け、推論は引く事実番号・強さ・独立本数を書く | docs/conventions/research.md | `tools/dr/fro_check.py(手動 + /dr-synth の手順。pre-commit にはまだ入れない)` |
-| `grade-style-certainty` | 推論の確度は GRADE 型で、出発点から理由(間接性・不一致・不精確・偏り)を書いて下げ、述語は確度で決める | docs/conventions/research.md | `tools/dr/fro_check.py (G1-G4; 間接性は書き手の宣言のみ)` |
+| `claim-scope-design` | 判断駆動の事実に scope(範囲)・design(研究デザイン)・flags(偏りの印)を収集の段で書く | docs/conventions/research.md | `tools/dr/validate_ledger.py(型の検査、欠落は WARN)+ fro_check.py(G2/G5 が使う)` |
+| `grade-style-certainty` | 推論の確度は GRADE 型で、出発点から理由(間接性・不一致・不精確・偏り)を書いて下げ、述語は確度で決める | docs/conventions/research.md | `tools/dr/fro_check.py (G1-G6)` |
 | `ledger-before-prose` | 調査は台帳を先に埋め、散文は台帳から導出する(事後の書き起こしにしない) | docs/conventions/research.md | —(散文。policy gate は写し同期のみ) |
 | `dr-coverage-gate` | 調査は網羅ゲート(dr_coverage.py)を受入ゲートより先に通す | docs/conventions/research.md | `tools/dr/dr_coverage.py` |
 

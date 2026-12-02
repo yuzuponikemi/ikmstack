@@ -25,6 +25,9 @@
 | `question_id` | string\|null | 調査で必須 | 答える下位問いの ID(`questions.jsonl`)。`decision_driving` では実質必須(網羅ゲート K1 が数える) |
 | `source_id` | string\|null | 調査で推奨 | `sources.jsonl` への参照。`source_url` は従来どおり残す(dr-verifier が使う) |
 | `stance` | enum\|null | 調査で必須 | `supports` / `refutes` / `neutral`。**下位問いの作業仮説に対する立場**(K3 が反証の痕跡として数える)。`citation_axes.supports`(出典が主張本文を裏づけるか)とは別の軸 |
+| `scope` | object\|null | 調査の判断駆動で推奨 | **範囲**。`{次元: [値, …]}`。次元は `models` / `tasks` / `conditions` / `population` / `environments` / `target` / `measure` など。例 `{"models":["Claude 3.7 Sonnet 初期スナップショット"],"environments":["6環境中5環境"]}`。推論の範囲がこれを越えると fro_check が「間接性」を要求する |
+| `design` | enum\|null | 調査で推奨 | 研究デザイン。`intervention`(介入・実験) / `replication`(再現) / `observational`(観察) / `document`(文書の記述そのもの) / `review`(総説) / `critique`(批判・論考) / `definition`(定義)。GRADE 型の出発点の根拠 |
+| `flags` | array\|null | 任意 | 偏りの印。`vendor_self_eval`(利害関係者の自己評価) / `circular`(測り方の循環) / `llm_judge_only`(LLM の判定だけ) / `coauthor_overlap`(著者の重なり) / `preprint`(査読前)。印があれば fro_check が「偏り」の宣言を要求する(`preprint` を除く) |
 | `verification` | object | ✅ | 下記 |
 
 ### `verification` ブロック
