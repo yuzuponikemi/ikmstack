@@ -38,3 +38,4 @@ experiments/**/reports/plots_*/
 
 # macOS が勝手に作るもの
 .DS_Store
+.gstack/
