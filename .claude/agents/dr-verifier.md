@@ -106,6 +106,7 @@ model: sonnet
 
 ```
 claim_id, subject, attribute, value_raw, value_num, unit, source_url
+(台帳にあれば: scope, design, flags — 書き手が付けた範囲・研究デザイン・偏りの印)
 (出典が大きな PDF のときだけ追加で: pdf_path, pdf_sha256, page_hint)
 ```
 
@@ -126,6 +127,24 @@ claim_id, subject, attribute, value_raw, value_num, unit, source_url
    - ページが取得できない・404・要ログイン → **unreachable**
      (PDF の本文がテキストとして取れないことは理由にならない。Read で読むこと)
 5. 実際にページにあった**逐語引用**を `verbatim_quote_found` に記録する(原文のまま)。
+6. **範囲・研究デザイン・偏りの印の検査**(入力に `scope` / `design` / `flags` があるときだけ):
+   書き手の注釈は推論の検査(間接性・出発点・偏り)の土台になるので、注釈の誤りは検査を素通りさせる。
+   - **限定の漏れ**: 出典がこの値に付けている限定(どのモデル・条件・環境の数か、「最も強いモデルでは」
+     「6環境中5環境で」「最大で」など)が `scope` に書かれているか。書かれていない限定を `missing_qualifiers` に。
+   - **値の誤り**: `scope` の値が出典と合わないもの(別のモデル名、広すぎる対象)を `wrong_values` に。
+   - **研究デザイン**: `design` が出典の実際に合っているか。**自分で実験・測定した批判の論文は `critique` ではなく
+     `intervention`**(E048 で取り違えた)。合わなければ `design_suggested` に正しい値。
+   - **偏りの印**: 出典の著者が評価対象の利害関係者(自社モデルの評価)、測り方が循環、LLM の判定だけ、
+     査読前、などが `flags` に反映されているか。足りない印を `flags_missing` に。
+   - どれも無ければ `scope_check.resolved=true`。一つでもあれば `false`。**事実(value)の判定とは独立**に付ける
+     (値は合っていても範囲が広すぎる、はよくある)。
+   - **`material`**: 食い違いが、この主張から言える範囲を変えるか。値の誤り(条件・対象・指標の取り違え、
+     広すぎる対象)、研究デザインの誤り、偏りの印(vendor_self_eval / circular / llm_judge_only /
+     coauthor_overlap)の漏れは `true`。`preprint` の印だけ、推論に効かない細部(概念の数・量子化の有無など)
+     の漏れだけなら `false`。**書き手の解釈を出典の語のように書いた範囲**(出典は「単純/複雑なヒント」なのに
+     scope に「CoT 不要/必要」と書く、など)は `true`。
+   - value_raw の逐語が見つからないことは、ここではなく `verification` で扱う(取得範囲の制約で見落とす
+     ことがある。E052: ページの半分しか読めず、実在する句を「無い」と報告した)。
 
 ## 出力(この JSON だけを返す。台帳の verification ブロックに転記する)
 
@@ -145,7 +164,16 @@ claim_id, subject, attribute, value_raw, value_num, unit, source_url
     "entity_note": "出典がどの個体/型式の値か(例: 一般用 EK-610i と確認 / -K か判別不能)",
     "quantity_note": "出典がどの定義の量か(例: 正味質量ベース / 税込 と確認)"
   },
-  "verbatim_quote_found": "出典ページに実在した、主張を支える逐語引用(原文のまま。無ければ空文字)"
+  "verbatim_quote_found": "出典ページに実在した、主張を支える逐語引用(原文のまま。無ければ空文字)",
+  "scope_check": {
+    "resolved": true/false,
+    "material": true/false,
+    "missing_qualifiers": ["出典が付けているのに scope に無い限定"],
+    "wrong_values": ["scope の値で出典と合わないもの"],
+    "design_suggested": "design が合わないときの正しい値(合っていれば null)",
+    "flags_missing": ["足りない偏りの印"],
+    "note": "根拠(出典のどの記述から判断したか)"
+  }
 }
 ```
 
@@ -153,5 +181,6 @@ claim_id, subject, attribute, value_raw, value_num, unit, source_url
   `supports` = その記述が value を支持するか(数値の厳密一致 **かつ** 実体/量の一致を含む)。
 - **`supports=true` にできるのは数値が厳密一致し、かつ実体/量も確定したときだけ。**
   数値が近いだけ、または `entity_check.resolved=false` のときは `supports` を保留(null/false)にし verified にしない。
+- `scope_check` は入力に scope/design/flags が無ければ省略してよい。あれば必ず付ける。
 - `entity_check.resolved=false`(実体/量が確定できない)は、数値が一致していても**要確認**として残す
   (型式の仕様取り違え型や、正味/総質量の取り違え型を構造的に拾うための軸)。

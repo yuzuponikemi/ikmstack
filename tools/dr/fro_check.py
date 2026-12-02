@@ -18,6 +18,7 @@
   P5 `[反]` の事実を、どの推論も引いていない（反証を並べただけで扱っていない）
   P6 台帳で stance=refutes の主張を `[反]` 無しで並べている、またはその逆（台帳と表記の食い違い）
   W1 どの推論にも引かれていない事実（警告）
+  P7 この問いの反証で、根拠に1件も引いていないもの(risk を問わない。警告。選び方の偏りの網)
 
   GRADE 型の〔〕（推奨。docs/conventions/research.md「推論の確度は理由を書いて下げる」）:
     〔支 F1・F2／反 F5 → 出発点 high、格下げ 不一致1・偏り0（自社に不利な結果） → 確度 moderate〕
@@ -284,6 +285,16 @@ def check(secs: dict, claims: dict, by_sid: dict) -> tuple[list[str], list[str]]
                 errs.append(f"[P3] {q} {rid}: 「支持」だが独立した出典は {len(roots)} 本")
             if st == "established" and len(roots) < 3:
                 errs.append(f"[P3] {q} {rid}: 「確立」だが独立した出典は {len(roots)} 本")
+        # P7: この問いの反証で、根拠に1件も引いていないもの(risk を問わない)。
+        # E054: 書き手が判断駆動だけを一覧して書いたため、supporting の反証5件(「LLM で分解すると新たな
+        # 事実誤りが入りうる」など)を見落とし、独立の書き手だけが拾った。選び方の偏りの一番安い網。
+        cited_claims = {c for f in F.values() for c in f["claims"]}
+        silent = sorted(cid for cid, c in claims.items()
+                        if c.get("question_id") == q and c.get("stance") == "refutes" and cid not in cited_claims)
+        if silent:
+            dd = [c for c in silent if claims[c].get("risk") == "decision_driving"]
+            warns.append(f"[P7] {q}: 引いていない反証 {len(silent)} 件(うち判断駆動 {len(dd)}): {', '.join(silent[:12])}"
+                         + (" …" if len(silent) > 12 else "") + "。並べないなら、なぜ不要かを書き手が判断する")
         for fid, f in F.items():
             if fid not in cited_all:
                 if f["counter"]:

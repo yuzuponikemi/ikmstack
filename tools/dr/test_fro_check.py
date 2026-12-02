@@ -158,6 +158,12 @@ expect("型: 因果の語があるのに 型 因果 が無いと G6", any(x.star
 e, _ = run(S3.replace("結論と言える", "X が原因と言える").replace("→ 範囲", "→ 型 因果、範囲"))
 expect("型: 因果なのに介入研究が無く確度を下げないと G6", any(x.startswith("[G6]") and "介入" in x for x in e))
 
+# --- P7: 引いていない反証 ---
+CLAIMS["c099"] = {"claim_id": "c099", "question_id": "Q1", "stance": "refutes", "source_id": "s3", "risk": "supporting"}
+e, w = run(GOOD)
+expect("P7: risk が supporting の反証でも、引いていなければ警告", any(x.startswith("[P7]") and "c099" in x for x in w) and not e)
+del CLAIMS["c099"]
+
 # fail-closed: 推論の行が0件なら FAIL
 with tempfile.TemporaryDirectory() as d:
     dp = Path(d)

@@ -28,6 +28,7 @@
 | `scope` | object\|null | 調査の判断駆動で推奨 | **範囲**。`{次元: [値, …]}`。次元は `models` / `tasks` / `conditions` / `population` / `environments` / `target` / `measure` など。例 `{"models":["Claude 3.7 Sonnet 初期スナップショット"],"environments":["6環境中5環境"]}`。推論の範囲がこれを越えると fro_check が「間接性」を要求する |
 | `design` | enum\|null | 調査で推奨 | 研究デザイン。`intervention`(介入・実験) / `replication`(再現) / `observational`(観察) / `document`(文書の記述そのもの) / `review`(総説) / `critique`(批判・論考) / `definition`(定義)。GRADE 型の出発点の根拠 |
 | `flags` | array\|null | 任意 | 偏りの印。`vendor_self_eval`(利害関係者の自己評価) / `circular`(測り方の循環) / `llm_judge_only`(LLM の判定だけ) / `coauthor_overlap`(著者の重なり) / `preprint`(査読前)。印があれば fro_check が「偏り」の宣言を要求する(`preprint` を除く) |
+| `scope_check` | object\|null | scope を持つ判断駆動で推奨 | 検証役(dr-verifier)が範囲・研究デザイン・偏りの印を出典と照合した結果。`{resolved, material, missing_qualifiers, wrong_values, design_suggested, flags_missing, note}`。`resolved=false` かつ `material=true`(推論から言える範囲が変わる)の判断駆動が残ると受入ゲート R4 が FAIL。`material=false` は WARN |
 | `verification` | object | ✅ | 下記 |
 
 ### `verification` ブロック

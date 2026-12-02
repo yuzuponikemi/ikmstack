@@ -68,6 +68,9 @@ def _check_record(rec: dict, line: int, issues: list[Issue]) -> None:
     fl = rec.get("flags")
     if fl is not None and (not isinstance(fl, list) or any(f not in FLAGS for f in fl)):
         err(f"flags は {sorted(FLAGS)} の部分リスト (実際: {fl!r})")
+    sck = rec.get("scope_check")
+    if sck is not None and (not isinstance(sck, dict) or not isinstance(sck.get("resolved"), bool)):
+        err("scope_check は {resolved: bool, missing_qualifiers, wrong_values, design_suggested, flags_missing, note}")
     if rec.get("risk") == "decision_driving" and rec.get("claim_type") == "fact" and rec.get("question_id") and sc is None:
         warn("調査の判断駆動の事実に scope が無い(推論の間接性を機械で検出できない)")
 

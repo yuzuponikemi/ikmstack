@@ -73,6 +73,34 @@ def run_gate(records: list[dict], aql: float) -> tuple[bool, list[str]]:
     else:
         lines.append("  [OK] decision_driving に refuted なし")
 
+    # --- R4: 範囲の注釈の独立検証(scope を持つ判断駆動だけ) ---
+    # 注釈は推論の検査(間接性・出発点・偏り)の土台。検証役が「出典と合わない」とした注釈が
+    # 残っていれば差し戻す。未検査(scope_check 無し)は WARN(既存の台帳を止めない)。
+    scoped = [r for r in decision if r.get("scope")]
+    if scoped:
+        lines.append("## R4 範囲の注釈の独立検証")
+        # 差し戻すのは「推論から言える範囲が変わる」食い違い(material)だけ。preprint の印や、推論に効かない
+        # 細部の限定の漏れまで差し戻すと、検証役が細かく拾うほどゲートが通らなくなる(E052: 31件中30件が false、
+        # うち推論に効くのは21件)。material が無い古い出力は material とみなす(安全側)。
+        bad = [r for r in scoped if (r.get("scope_check") or {}).get("resolved") is False
+               and (r.get("scope_check") or {}).get("material", True) is not False]
+        minor = [r for r in scoped if (r.get("scope_check") or {}).get("resolved") is False
+                 and (r.get("scope_check") or {}).get("material") is False]
+        unchecked = [r for r in scoped if not r.get("scope_check")]
+        if bad:
+            failed = True
+            lines.append(f"  [FAIL] 範囲の注釈が出典と合わない判断駆動が {len(bad)} 件:")
+            for r in bad:
+                sc = r["scope_check"]
+                lines.append(f"    - {r.get('claim_id')}: 漏れ {sc.get('missing_qualifiers')} 誤り {sc.get('wrong_values')} "
+                             f"design→{sc.get('design_suggested')} 印 {sc.get('flags_missing')}")
+        else:
+            lines.append(f"  [OK] 検査済み {len(scoped) - len(unchecked)} 件に、推論に効く食い違いなし")
+        if minor:
+            lines.append(f"  [WARN] 推論に効かない注釈の漏れ(preprint の印・細部の限定)が {len(minor)} 件(直すと良い)")
+        if unchecked:
+            lines.append(f"  [WARN] scope を持つのに未検査の判断駆動が {len(unchecked)} 件(/dr-audit で検証役に渡す)")
+
     sup_attempted = [r for r in supporting if status_of(r) in ("verified", "refuted")]
     sup_refuted = [r for r in supporting if status_of(r) == "refuted"]
     if sup_attempted:

@@ -80,6 +80,21 @@ expect("判断駆動0件の台帳は受入不可", not ok)
 ok, _ = run_gate([claim("c1")], 0.065)
 expect("判断駆動が全数 verified なら受入可", ok)
 
+
+# --- dr_gate R4: 範囲の注釈の独立検証 ---
+c = claim("cS1"); c["scope"] = {"models": ["A"]}; c["scope_check"] = {"resolved": False, "missing_qualifiers": ["6中5"]}
+ok, _ = run_gate([c], 0.065)
+expect("範囲の注釈が出典と合わない判断駆動が残れば受入不可(R4)", not ok)
+c["scope_check"] = {"resolved": False, "material": False, "flags_missing": ["preprint"]}
+ok, lines = run_gate([c], 0.065)
+expect("推論に効かない漏れ(material=false)は WARN で受入可", ok and any("推論に効かない" in l for l in lines))
+c["scope_check"] = {"resolved": True}
+ok, _ = run_gate([c], 0.065)
+expect("範囲の注釈が検証済みなら受入可", ok)
+c.pop("scope_check")
+ok, lines = run_gate([c], 0.065)
+expect("範囲の注釈が未検査なら WARN で受入可(既存の台帳を止めない)", ok and any("未検査" in l for l in lines))
+
 # --- dr_coverage ---
 from dr_coverage import run_gate as run_coverage  # noqa: E402
 
