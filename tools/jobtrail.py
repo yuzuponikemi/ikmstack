@@ -396,7 +396,7 @@ NUMBERED = re.compile(r"^\s*([①-⑳]|\(\d{1,2}\)|（\d{1,2}）)\s*(.{2,80})$")
 
 
 GENERIC_LINK = re.compile(r"^(apply( now)?|learn more|read more|see more|more|view( job| details)?|details?|"
-                          r"open|詳細|詳しく見る|もっと見る|応募する|応募|エントリー)$", re.I)
+                          r"open|詳細|詳しく見る|もっと見る|応募する|応募|エントリー|(この職種に)?エントリーする|応募フォームへ)$", re.I)
 LISTING_ROOT = re.compile(r"/(jobs?|careers?|recruit|positions?|openings?)$", re.I)
 
 
@@ -490,6 +490,9 @@ def cmd_extract(a):
             s = open(os.path.join(a.snapdir, d["path"]), encoding="utf-8", errors="replace").read()
             kind = a.kind if a.kind != "auto" else guess_kind(d["original"])
             board = re.sub(r"^https?://", "", d["original"]).split("?")[0].rstrip("/")
+            q = d["original"].split("?", 1)[1] if "?" in d["original"] else ""
+            if q and not is_detail(d["original"]) and re.search(r"(category|tag|type|role|occupation|dept)", q, re.I):
+                board += "?" + q  # 分類で絞った一覧は別の置き場にする（混ぜると求人が大量に消えたように見える）
             if is_detail(d["original"]):
                 # 個別の求人ページ。一覧ではないので timeline では「その時点で生きていた」証拠として扱う
                 jid = board.rsplit("/", 1)[-1]
@@ -747,6 +750,7 @@ def selftest():
     hp = ('<a href="/careers/companies/x/jobs/H97zx23iu7hN"><span>106_電気電子エンジニア</span></a>'
           '<a href="https://herp.careers/v1/x/z0Z9uiXu6nnh">制御エンジニア</a>')
     assert ex_herp(hp)[0] == {"H97zx23iu7hN": "106_電気電子エンジニア", "z0Z9uiXu6nnh": "制御エンジニア"}
+    assert GENERIC_LINK.match("この職種にエントリーする")
     print("selftest ok")
 
 
