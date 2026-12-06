@@ -40,6 +40,7 @@
 from __future__ import annotations
 
 import argparse
+import unicodedata
 import gzip
 import hashlib
 import html
@@ -67,7 +68,9 @@ ATS_PATTERNS = [
     ("greenhouse", "job-boards.greenhouse.io/{s}"),
     ("ashby", "jobs.ashbyhq.com/{s}"),
     ("herp", "herp.careers/v1/{s}"),
+    ("herp", "herp.careers/careers/companies/{s}/jobs"),
     ("talentio", "open.talentio.com/r/1/c/{s}"),
+    ("talentio", "open.talentio.com/r/1/c/{s}.job-board"),
     ("jobcan", "recruit.jobcan.jp/{s}"),
     ("workable", "apply.workable.com/{s}"),
     ("smartrecruiters", "jobs.smartrecruiters.com/{s}"),
@@ -312,6 +315,7 @@ def cmd_live(a):
 
 # ---------------------------------------------------------------- extract
 def text(s: str) -> str:
+    s = s.replace("\x00", "")
     s = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s, flags=re.S | re.I)
     s = html.unescape(re.sub(r"<[^>]+>", " ", s))
     return re.sub(r"\s+", " ", s).strip()
@@ -355,9 +359,29 @@ def ex_ashby(s: str):
     return out, None
 
 
+def ex_talentio(s: str):
+    """Talentio の求人ボードは、求人の一覧を data-react-props 属性の JSON に持つ（本文の HTML は空）。
+    ID は社内の募集コード（例 D03_003）があればそれ、無ければページ番号。"""
+    out = OrderedDict()
+    for raw in re.findall(r'data-react-props="([^"]+)"', s):
+        try:
+            d = json.loads(html.unescape(raw))
+        except ValueError:
+            continue
+        home = d.get("recruitmentOpenPageHome") or {}
+        for g in home.get("recruitmentPageGroups") or []:
+            for pg in g.get("recruitmentOpenPages") or []:
+                req = (pg.get("requisition") or {}).get("name") or ""
+                m = re.match(r"([A-Z]\d+_\d+)", req)
+                out.setdefault(m.group(1) if m else str(pg.get("id")), pg.get("name") or req)
+    return out, None
+
+
 def ex_herp(s: str):
     out = OrderedDict()
-    for jid, t in re.findall(r'<a[^>]+href="[^"]*/v1/[^/"]+/([A-Za-z0-9_-]{6,})"[^>]*>(.*?)</a>', s, re.S):
+    # 旧形式 /v1/<slug>/<id> と新形式 /careers/companies/<slug>/jobs/<id> の両方
+    pat = r'<a[^>]+href="[^"]*/(?:v1/[^/"]+|careers/companies/[^/"]+/jobs)/([A-Za-z0-9_-]{8,})"[^>]*>(.*?)</a>'
+    for jid, t in re.findall(pat, s, re.S):
         t = text(t)
         if t:
             out.setdefault(jid, t[:150])
@@ -423,11 +447,17 @@ def ex_generic(s: str):
 
 DETAIL = [re.compile(p) for p in (r"/pages/[^/]+/jobs/\d+", r"jobs\.lever\.co/[^/]+/[0-9a-f-]{36}",
                                      r"/jobs/\d{4,}$", r"/career/jobs/[^/]+", r"/careers?/[^/]+/[^/]+",
-                                     r"jobs\.ashbyhq\.com/[^/]+/[0-9a-f-]{36}", r"/positions/[^/]+$")]
+                                     r"jobs\.ashbyhq\.com/[^/]+/[0-9a-f-]{36}", r"/positions/[^/]+$",
+                                     r"open\.talentio\.com/.*/pages/\d+")]
+
+
+HERP_DETAIL = re.compile(r"herp\.careers/(?:v1/[^/]+|careers/companies/[^/]+/jobs)/[A-Za-z0-9_-]{8,}$")
 
 
 def is_detail(url: str) -> bool:
     u = url.split("?")[0].rstrip("/")
+    if "herp.careers" in u:  # 汎用の /careers/x/y に当たってしまうので HERP は専用に判定する
+        return bool(HERP_DETAIL.search(u))
     return any(p.search(u) for p in DETAIL)
 
 
@@ -440,11 +470,11 @@ def detail_title(s: str) -> str:
 
 
 EXTRACTORS = {"hrmos": ex_hrmos, "lever": ex_lever, "greenhouse": ex_greenhouse,
-              "ashby": ex_ashby, "herp": ex_herp, "generic": ex_generic}
+              "ashby": ex_ashby, "herp": ex_herp, "talentio": ex_talentio, "generic": ex_generic}
 
 
 def guess_kind(url: str) -> str:
-    for k in ("hrmos", "lever", "greenhouse", "ashby", "herp"):
+    for k in ("hrmos", "lever", "greenhouse", "ashby", "herp", "talentio"):
         if k in url:
             return k
     return "generic"
@@ -502,8 +532,9 @@ def d8(ts: str) -> str:
 
 
 def norm_title(t: str) -> str:
-    t = re.sub(r"\s+", "", t)
-    return t.replace("（", "(").replace("）", ")").lower()
+    # 全角・半角の揺れ（括弧・英数字・スラッシュ・空白）を畳んでから比べる
+    t = unicodedata.normalize("NFKC", t.replace("\x00", ""))
+    return re.sub(r"\s+", "", t).lower()
 
 
 def cmd_timeline(a):
@@ -526,9 +557,9 @@ def cmd_timeline(a):
         if any(x["kind"] == "routes" for x in ss):
             L += ["> 出典の欄に「（ページ一覧）」とある時点は、サイトに埋め込まれたページの一覧から拾った。"
                   "**掲載中の職ではなく、その時点でページが存在した職**（閉じた求人のページが残っていることがある）。", ""]
-        L += ["| 時点 | 出典 | 表示件数 | 抜けた件数 | 新規 | 消えた |", "|---|---|---|---|---|---|"]
+        L += ["| 時点 | 出典 | 表示件数 | 抽出件数 | 新規 | 消えた |", "|---|---|---|---|---|---|"]
         prev, first, last, title, n = None, {}, {}, {}, defaultdict(int)
-        idsof = defaultdict(set)
+        idsof, titles = defaultdict(set), defaultdict(list)
         for s in ss:
             if a.key == "id":
                 ids = OrderedDict((j["id"], j["title"]) for j in s["jobs"])
@@ -540,6 +571,8 @@ def cmd_timeline(a):
                 first.setdefault(k, s["timestamp"])
                 last[k] = s["timestamp"]
                 title[k] = t
+                if t not in titles[k]:
+                    titles[k].append(t)
                 n[k] += 1
             new = [ids[k] for k in ids if prev is not None and k not in prev]
             gone = [prev[k] for k in (prev or {}) if k not in ids]
@@ -551,7 +584,8 @@ def cmd_timeline(a):
         L += ["", f"職種ごと（{len(first)} 件、初出順。突き合わせは {'ID' if a.key == 'id' else '職名'}）", "",
               "| ID | 職名 | 初出 | 最終確認 | 時点数 |", "|---|---|---|---|---|"]
         for k in sorted(first, key=lambda k: (first[k], k)):
-            L.append(f"| {', '.join(sorted(idsof[k]))} | {title[k]} | {d8(first[k])} | {d8(last[k])} | {n[k]} |")
+            shown = " → ".join(titles[k]) if len(titles[k]) > 1 else title[k]  # 同じ ID のまま改名された職は経過を出す
+            L.append(f"| {', '.join(sorted(idsof[k]))} | {shown} | {d8(first[k])} | {d8(last[k])} | {n[k]} |")
         multi = [k for k in first if len(idsof[k]) > 1]
         if a.key != "id" and multi:
             L += ["", f"> 同じ職名が別の ID で出た職種が {len(multi)} 件ある。ID の振り直しか、同じ職の再掲（一度閉じて再募集）。"
@@ -699,6 +733,20 @@ def selftest():
     assert STUDIO_ROUTE.findall(st2) == [("careers/photonic-software-engineer", "5debc72e-3137-47a6-9c9f-c7345e5b18aa")]
     assert studio_texts({"a": ["0px 0px 60px 0px", "Software Engineer", "/careers", "rgba(1, 2, 3, 0.2)",
                                "<p>本社（東京都新宿区）</p>", "1px solid #389fc9"]}, []) == ["Software Engineer", "本社（東京都新宿区）"]
+    tp = {"recruitmentOpenPageHome": {"recruitmentPageGroups": [{"recruitmentOpenPages": [
+        {"id": 128840, "name": "ハードウェア制御ソフトウェアエンジニア", "requisition": {"name": "D03_003_制御"}},
+        {"id": 7, "name": "PMO", "requisition": {}}]}]}}
+    th = '<div data-react-props="' + html.escape(json.dumps(tp, ensure_ascii=False)) + '"></div>'
+    assert ex_talentio(th)[0] == {"D03_003": "ハードウェア制御ソフトウェアエンジニア", "7": "PMO"}, ex_talentio(th)
+    assert is_detail("https://open.talentio.com/r/1/c/optqc.job-board/pages/128840")
+    assert norm_title("Ｒ＆Ｄ（制御）／Lead") == norm_title("R&D(制御)/Lead") and text("a\x00b") == "ab"
+    assert is_detail("https://herp.careers/v1/sleenergy/z0Z9uiXu6nnh")
+    assert is_detail("https://herp.careers/careers/companies/sleenergy/jobs/H97zx23iu7hN")
+    assert not is_detail("https://herp.careers/careers/companies/sleenergy")
+    assert not is_detail("https://herp.careers/careers/companies/sleenergy/jobs")
+    hp = ('<a href="/careers/companies/x/jobs/H97zx23iu7hN"><span>106_電気電子エンジニア</span></a>'
+          '<a href="https://herp.careers/v1/x/z0Z9uiXu6nnh">制御エンジニア</a>')
+    assert ex_herp(hp)[0] == {"H97zx23iu7hN": "106_電気電子エンジニア", "z0Z9uiXu6nnh": "制御エンジニア"}
     print("selftest ok")
 
 
