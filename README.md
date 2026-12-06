@@ -156,7 +156,9 @@ tools/                            report_meta.py / check_report_figures.py /
                                   log_draft.py / retractions.py / synthesis_*.py /
                                   index_html.py / report_readview.py（読みビュー。
                                   調査台帳が隣にあれば claim/問い/出典を
-                                  ホバーで確かめられる形で重ねる）
+                                  ホバーで確かめられる形で重ねる）/
+                                  jobtrail.py（会社の公開求人を Wayback・Common Crawl
+                                  の全時点から時系列にする。会社調査の材料）
 docs/conventions/                 reporting / figures-regen / repository-rules /
                                   record-routing（どこで起動しても正しく着地する規約）/
                                   policy-map + policy-registry.json（1ルール=1正本）

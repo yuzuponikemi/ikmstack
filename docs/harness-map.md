@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **19** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **7** / tools **23**
+スキル **19** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **7** / tools **24**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -186,6 +186,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `tools/gen_readview.py` | gen_readview.py — 読みビュー(HTML)生成の共通ステップ。 |
 | `tools/harness_map.py` | harness_map.py — docs/harness-map.md の棚卸し(生成部)を再生成/検証する。 |
 | `tools/index_html.py` | index_html.py — experiments/INDEX.html(ソート/フィルタ可能な読みビュー)生成 |
+| `tools/jobtrail.py` | jobtrail — 会社の公開求人を、ウェブ保存版の全時点から時系列に並べる。 |
 | `tools/log_draft.py` | log_draft.py — その日の commit から日次ログの**草稿**を組む(依存なし) |
 | `tools/notebook_map.py` | notebook_map.py — 記録層(ノート)の地図に手書きされた skill 一覧の鮮度検査。 |
 | `tools/policy_gate.py` | Policy drift gate: keep harness policy copies in sync with canonicals. |

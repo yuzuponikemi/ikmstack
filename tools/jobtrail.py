@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""jobtrail — 会社の公開求人を、ウェブ保存版の全時点から時系列に並べる。
+
+求人ページの「いま」だけでなく、Wayback Machine と Common Crawl に残る全時点を集め、
+時点ごとの求人一覧と、職種ごとの初出・最終確認を表にする。E068（シンクサイト）で
+手作業でやった手順を道具にしたもの。標準ライブラリだけで動く。
+
+サブコマンド（上から順に使う）:
+
+  discover   よくある採用管理サービス（HRMOS・Lever・Greenhouse・Ashby・HERP ほか）と
+             自社サイトの採用パスに、保存版があるかを当てる
+  captures   1つの URL（または前方一致）の保存版の一覧を取る → captures.jsonl
+  fetch      保存版の本文を取る（Wayback は id_ で原文、Common Crawl は WARC の範囲取得）
+  extract    保存した本文から求人（ID・職名）を抜く → jobs.jsonl
+  timeline   時点ごとの件数・新規・消滅と、職種ごとの初出・最終確認を Markdown にする
+  live       いまのページを取って、同じ置き場に「live」の時点として足す
+  urls       前方一致の一覧から、個別求人ページの URL ごとに初回・最終の保存時刻を出す
+
+例:
+  python3 jobtrail.py discover --slug yaqumo --domain yaqumo.com
+  python3 jobtrail.py captures https://hrmos.co/pages/yaqumo/jobs -o caps.jsonl
+  python3 jobtrail.py fetch caps.jsonl -o snap/
+  python3 jobtrail.py extract snap/ -o jobs.jsonl
+  python3 jobtrail.py timeline jobs.jsonl -o timeline.md
+  python3 jobtrail.py captures https://hrmos.co/pages/yaqumo/jobs/ --prefix -o jobcaps.jsonl
+  python3 jobtrail.py urls jobcaps.jsonl -o joburls.md
+
+読み方の注意（E068 で本人に確かめて分かったこと。timeline の出力にも書く）:
+- 初出・最終確認は「保存された時点」で、掲載期間そのものではない。時点の間は観測していない。
+- 求人の差分は「会社が変わった」ではなく「その時期にどの席が空いていたか」を映す。
+  同じ職名で技術が変わったら、移行と並行チームの両方を疑う。
+- 公開求人は社員で採りたい席（リーダー・管理職）に偏る。業務委託の席は出にくい。
+- 公開求人が長く出ないことは、補充をやめたシグナルになりうる。
+
+外部への要求には固定の汎用 User-Agent だけを付け、利用者の情報は送らない。
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import html
+import io
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import OrderedDict, defaultdict
+
+UA = "research-client/1.0"
+CDX = "https://web.archive.org/cdx/search/cdx"
+CC_COLLINFO = "https://index.commoncrawl.org/collinfo.json"
+CC_DATA = "https://data.commoncrawl.org/"
+
+# 採用管理サービスの公開ページの型。{s} は会社のスラッグ。
+ATS_PATTERNS = [
+    ("hrmos", "hrmos.co/pages/{s}/jobs"),
+    ("lever", "jobs.lever.co/{s}"),
+    ("greenhouse", "boards.greenhouse.io/{s}"),
+    ("greenhouse", "job-boards.greenhouse.io/{s}"),
+    ("ashby", "jobs.ashbyhq.com/{s}"),
+    ("herp", "herp.careers/v1/{s}"),
+    ("talentio", "open.talentio.com/r/1/c/{s}"),
+    ("jobcan", "recruit.jobcan.jp/{s}"),
+    ("workable", "apply.workable.com/{s}"),
+    ("smartrecruiters", "jobs.smartrecruiters.com/{s}"),
+    ("wantedly", "www.wantedly.com/companies/{s}"),
+    ("engage", "en-gage.net/{s}"),
+    ("youtrust", "youtrust.jp/companies/{s}"),
+]
+SITE_PATHS = ["career", "careers", "recruit", "jobs", "join", "en/career", "en/careers",
+              "jp/career", "jp/careers", "company/careers", "about/careers"]
+
+
+# ---------------------------------------------------------------- HTTP
+def http_get(url: str, *, timeout: int = 90, headers: dict | None = None,
+             tries: int = 4, backoff: float = 15.0) -> tuple[int, bytes]:
+    """GET。429・5xx・Wayback の一時停止ページは待って再試行する。"""
+    h = {"User-Agent": UA}
+    if headers:
+        h.update(headers)
+    last = (0, b"")
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, headers=h)
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = r.read()
+                if r.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                code = r.status
+        except urllib.error.HTTPError as e:
+            code, body = e.code, e.read() if hasattr(e, "read") else b""
+        except Exception as e:  # timeout, reset
+            code, body = 0, str(e).encode()
+        last = (code, body)
+        transient = code in (0, 429, 502, 503, 504) or (
+            len(body) < 30000 and (b"Temporarily Offline" in body or b"Too Many Requests" in body))
+        if not transient:
+            return code, body
+        wait = backoff * (i + 1)
+        print(f"  retry {i+1}/{tries} code={code} wait={wait:.0f}s {url[:100]}", file=sys.stderr)
+        time.sleep(wait)
+    return last
+
+
+# ---------------------------------------------------------------- CDX
+def wayback_captures(url: str, prefix: bool = False, since: str | None = None,
+                     only_ok: bool = True) -> list[dict]:
+    q = {"url": url, "output": "json", "fl": "timestamp,original,statuscode,digest,mimetype"}
+    if prefix:
+        q["matchType"] = "prefix"
+    if since:
+        q["from"] = since
+    code, body = http_get(CDX + "?" + urllib.parse.urlencode(q), timeout=180)
+    if code != 200:
+        print(f"  CDX failed code={code} for {url}", file=sys.stderr)
+        return None  # 失敗。0件（[]）と区別する
+    try:
+        rows = json.loads(body or b"[]")
+    except json.JSONDecodeError:
+        print(f"  CDX returned non-JSON for {url} (blocked?)", file=sys.stderr)
+        return None
+    if not rows:
+        return []
+    head, out = rows[0], []
+    for r in rows[1:]:
+        d = dict(zip(head, r))
+        if only_ok and d.get("statuscode") not in ("200", "-"):
+            # 3xx/4xx も記録したいときは only_ok=False
+            continue
+        d["source"] = "wayback"
+        out.append(d)
+    return out
+
+
+def cc_indexes(latest: int) -> list[str]:
+    code, body = http_get(CC_COLLINFO, timeout=60)
+    if code != 200:
+        return []
+    return [c["id"] for c in json.loads(body)][:latest]
+
+
+def cc_captures(url: str, prefix: bool, latest: int, sleep: float) -> list[dict]:
+    out, failed = [], []
+    for idx in cc_indexes(latest):
+        q = {"url": url + ("*" if prefix and not url.endswith("*") else ""), "output": "json"}
+        code, body = http_get(f"https://index.commoncrawl.org/{idx}-index?" + urllib.parse.urlencode(q),
+                              timeout=120, tries=2)
+        time.sleep(sleep)
+        if code == 404:  # その索引に該当なし
+            continue
+        if code != 200:
+            failed.append(idx)
+            continue
+        for line in body.decode("utf-8", "replace").splitlines():
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if d.get("status") != "200":
+                continue
+            out.append({"timestamp": d["timestamp"], "original": d["url"], "statuscode": d["status"],
+                        "digest": d.get("digest"), "mimetype": d.get("mime"), "source": "cc",
+                        "cc_index": idx, "filename": d["filename"], "offset": int(d["offset"]),
+                        "length": int(d["length"])})
+    if failed:
+        print(f"  WARN: Common Crawl の索引 {len(failed)} 個が取得失敗（0件ではない）: {' '.join(failed)}",
+              file=sys.stderr)
+    return out
+
+
+def dedupe(caps: list[dict]) -> list[dict]:
+    """同じ URL で本文が同じ（digest 一致）の連続した保存は、最初の1つだけ残す。"""
+    caps = sorted(caps, key=lambda d: (d["original"].rstrip("/"), d["timestamp"]))
+    out, last = [], {}
+    for d in caps:
+        k = d["original"].rstrip("/").split("?")[0]
+        if d.get("digest") and last.get(k) == d["digest"]:
+            continue
+        last[k] = d.get("digest")
+        out.append(d)
+    return sorted(out, key=lambda d: d["timestamp"])
+
+
+# ---------------------------------------------------------------- discover
+def cmd_discover(a):
+    targets = []
+    for s in a.slug or []:
+        for kind, pat in ATS_PATTERNS:
+            targets.append((kind, pat.format(s=s)))
+    for dom in a.domain or []:
+        for p in SITE_PATHS:
+            targets.append(("site", f"{dom}/{p}"))
+    print("| 種類 | URL（前方一致） | 保存数(200) | 個別URL数 | 初回 | 最終 |")
+    print("|---|---|---|---|---|---|")
+    for kind, t in targets:
+        caps = wayback_captures(t, prefix=True)
+        time.sleep(a.sleep)
+        if caps is None:
+            print(f"| {kind} | {t} | 取得失敗（再実行） | | | |", flush=True)
+            continue
+        if not caps:
+            print(f"| {kind} | {t} | 0 | 0 | | |", flush=True)
+            continue
+        urls = {c["original"].split("?")[0].rstrip("/") for c in caps}
+        ts = sorted(c["timestamp"] for c in caps)
+        print(f"| {kind} | {t} | {len(caps)} | {len(urls)} | {ts[0][:8]} | {ts[-1][:8]} |", flush=True)
+
+
+# ---------------------------------------------------------------- captures
+def cmd_captures(a):
+    caps = []
+    if a.source in ("wayback", "both"):
+        wb = wayback_captures(a.url, prefix=a.prefix, since=a.since, only_ok=not a.all_status)
+        if wb is None:
+            sys.exit("Wayback CDX の取得に失敗。時間を置いて再実行する（0件ではない）")
+        caps += wb
+    if a.source in ("cc", "both"):
+        caps += cc_captures(a.url.replace("https://", "").replace("http://", ""),
+                            a.prefix, a.cc_latest, a.sleep)
+    n0 = len(caps)
+    if not a.keep_dupes:
+        caps = dedupe(caps)
+    with open(a.out, "w") as f:
+        for c in caps:
+            f.write(json.dumps(c, ensure_ascii=False) + "\n")
+    print(f"captures: {n0} raw → {len(caps)} after digest dedupe → {a.out}")
+
+
+# ---------------------------------------------------------------- fetch
+def slugify(u: str) -> str:
+    u = re.sub(r"^https?://", "", u)
+    return re.sub(r"[^A-Za-z0-9]+", "_", u).strip("_")[:90]
+
+
+def fetch_cc(c: dict) -> tuple[int, bytes]:
+    rng = f"bytes={c['offset']}-{c['offset'] + c['length'] - 1}"
+    code, body = http_get(CC_DATA + c["filename"], headers={"Range": rng}, timeout=120)
+    if code not in (200, 206):
+        return code, b""
+    try:
+        rec = gzip.GzipFile(fileobj=io.BytesIO(body)).read()
+    except OSError:
+        return 0, b""
+    # WARC header \r\n\r\n HTTP header \r\n\r\n body
+    parts = rec.split(b"\r\n\r\n", 2)
+    return 200, parts[2] if len(parts) == 3 else b""
+
+
+def cmd_fetch(a):
+    os.makedirs(a.out, exist_ok=True)
+    idx_path = os.path.join(a.out, "fetched.jsonl")
+    done = set()
+    if os.path.exists(idx_path):
+        for l in open(idx_path):
+            d = json.loads(l)
+            if d.get("ok"):
+                done.add((d["timestamp"], d["original"], d["source"]))
+    caps = [json.loads(l) for l in open(a.captures)]
+    if a.match:
+        caps = [c for c in caps if re.search(a.match, c["original"])]
+    if a.source != "both":
+        caps = [c for c in caps if c["source"] == a.source]
+    with open(idx_path, "a") as idx:
+        for i, c in enumerate(caps):
+            key = (c["timestamp"], c["original"], c["source"])
+            if key in done:
+                continue
+            if c["source"] == "cc":
+                code, body = fetch_cc(c)
+            else:
+                code, body = http_get(f"https://web.archive.org/web/{c['timestamp']}id_/{c['original']}")
+            ok = code == 200 and len(body) > 500
+            name = f"{c['timestamp']}__{c['source']}__{slugify(c['original'])}.html"
+            if ok:
+                with open(os.path.join(a.out, name), "wb") as f:
+                    f.write(body)
+            rec = dict(timestamp=c["timestamp"], original=c["original"], source=c["source"],
+                       ok=ok, code=code, bytes=len(body), path=name if ok else None,
+                       sha256=hashlib.sha256(body).hexdigest() if ok else None)
+            idx.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            idx.flush()
+            print(f"[{i+1}/{len(caps)}] {'ok ' if ok else 'NG '}{code} {len(body):>7} {name}")
+            time.sleep(a.sleep)
+
+
+def cmd_live(a):
+    """いまのページを取って、保存版と同じ置き場に「live」の時点として足す。"""
+    os.makedirs(a.out, exist_ok=True)
+    ts = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+    with open(os.path.join(a.out, "fetched.jsonl"), "a") as idx:
+        for url in a.urls:
+            code, body = http_get(url, tries=2)
+            ok = code == 200 and len(body) > 500
+            name = f"{ts}__live__{slugify(url)}.html"
+            if ok:
+                open(os.path.join(a.out, name), "wb").write(body)
+            idx.write(json.dumps(dict(timestamp=ts, original=url, source="live", ok=ok, code=code,
+                                      bytes=len(body), path=name if ok else None,
+                                      sha256=hashlib.sha256(body).hexdigest() if ok else None),
+                                 ensure_ascii=False) + "\n")
+            print(f"{'ok ' if ok else 'NG '}{code} {len(body):>7} {url}")
+            time.sleep(1)
+
+
+# ---------------------------------------------------------------- extract
+def text(s: str) -> str:
+    s = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s, flags=re.S | re.I)
+    s = html.unescape(re.sub(r"<[^>]+>", " ", s))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def ex_hrmos(s: str):
+    out = OrderedDict()
+    parts = re.split(r'(<a[^>]+href="[^"]*/pages/[^/"]+/jobs/(\d+)[^"]*"[^>]*>)', s)
+    for i in range(1, len(parts), 3):
+        jid, body = parts[i + 1], parts[i + 2]
+        if jid in out:
+            continue
+        m = re.search(r"<h[23][^>]*>(.*?)</h[23]>", body[:6000], re.S)
+        t = text(m.group(1)) if m else text(body.split("</a>")[0])[:120]
+        if t:
+            out[jid] = t
+    m = re.search(r"全\s*(\d+)\s*件", s)
+    return out, (int(m.group(1)) if m else None)
+
+
+def ex_lever(s: str):
+    out = OrderedDict()
+    for pid, t in re.findall(r'data-qa-posting-id="([^"]+)".*?<h5[^>]*>(.*?)</h5>', s, re.S):
+        out.setdefault(pid, text(t))
+    return out, None
+
+
+def ex_greenhouse(s: str):
+    out = OrderedDict()
+    for jid, t in re.findall(r'<a[^>]+href="[^"]*/jobs/(\d+)[^"]*"[^>]*>(.*?)</a>', s, re.S):
+        t = text(t)
+        if t:
+            out.setdefault(jid, t[:150])
+    return out, None
+
+
+def ex_ashby(s: str):
+    out = OrderedDict()
+    for jid, t in re.findall(r'"id":"([0-9a-f-]{36})","title":"([^"]+)"', s):
+        out.setdefault(jid, t)
+    return out, None
+
+
+def ex_herp(s: str):
+    out = OrderedDict()
+    for jid, t in re.findall(r'<a[^>]+href="[^"]*/v1/[^/"]+/([A-Za-z0-9_-]{6,})"[^>]*>(.*?)</a>', s, re.S):
+        t = text(t)
+        if t:
+            out.setdefault(jid, t[:150])
+    return out, None
+
+
+JOBLINK = re.compile(r'<a[^>]+href="([^"]*(?:/jobs?/|/careers?/|/recruit/|/positions?/|/openings?/)[^"#]+)"[^>]*>(.*?)</a>',
+                     re.S | re.I)
+
+
+NUMBERED = re.compile(r"^\s*([①-⑳]|\(\d{1,2}\)|（\d{1,2}）)\s*(.{2,80})$")
+
+
+def ex_generic(s: str):
+    out = OrderedDict()
+    for href, t in JOBLINK.findall(s):
+        t = text(t)
+        if not t or len(t) < 3 or len(t) > 150:
+            continue
+        key = href.split("?")[0].rstrip("/").rsplit("/", 1)[-1] or href
+        out.setdefault(key, t)
+    if not out:
+        # 小さい会社の採用ページは職種を「①〇〇 ②〇〇」と文で並べることが多い
+        body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s, flags=re.S | re.I)
+        body = re.sub(r"<(br|p|div|li|h\d|dt|dd|tr)[^>]*>", "\n", body, flags=re.I)
+        for line in html.unescape(re.sub(r"<[^>]+>", "", body)).splitlines():
+            m = NUMBERED.match(line)
+            if m:
+                t = m.group(2).strip()
+                out.setdefault(t, t)
+    return out, None
+
+
+DETAIL = [re.compile(p) for p in (r"/pages/[^/]+/jobs/\d+", r"jobs\.lever\.co/[^/]+/[0-9a-f-]{36}",
+                                     r"/jobs/\d{4,}$", r"/career/jobs/[^/]+", r"/careers?/[^/]+/[^/]+")]
+
+
+def is_detail(url: str) -> bool:
+    u = url.split("?")[0].rstrip("/")
+    return any(p.search(u) for p in DETAIL)
+
+
+def detail_title(s: str) -> str:
+    for pat in (r"<h1[^>]*>(.*?)</h1>", r"<title[^>]*>(.*?)</title>"):
+        m = re.search(pat, s, re.S | re.I)
+        if m and text(m.group(1)):
+            return text(m.group(1))[:150]
+    return ""
+
+
+EXTRACTORS = {"hrmos": ex_hrmos, "lever": ex_lever, "greenhouse": ex_greenhouse,
+              "ashby": ex_ashby, "herp": ex_herp, "generic": ex_generic}
+
+
+def guess_kind(url: str) -> str:
+    for k in ("hrmos", "lever", "greenhouse", "ashby", "herp"):
+        if k in url:
+            return k
+    return "generic"
+
+
+def cmd_extract(a):
+    idx = [json.loads(l) for l in open(os.path.join(a.snapdir, "fetched.jsonl"))]
+    n = 0
+    with open(a.out, "w") as f:
+        for d in idx:
+            if not d.get("ok"):
+                continue
+            s = open(os.path.join(a.snapdir, d["path"]), encoding="utf-8", errors="replace").read()
+            kind = a.kind if a.kind != "auto" else guess_kind(d["original"])
+            board = re.sub(r"^https?://", "", d["original"]).split("?")[0].rstrip("/")
+            if is_detail(d["original"]):
+                # 個別の求人ページ。一覧ではないので timeline では「その時点で生きていた」証拠として扱う
+                jid = board.rsplit("/", 1)[-1]
+                rec = dict(timestamp=d["timestamp"], board=board.rsplit("/", 1)[0], source=d["source"],
+                           kind="detail", stated_count=None, path=d["path"],
+                           jobs=[{"id": jid, "title": detail_title(s)}])
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                n += 1
+                print(f"{d['timestamp'][:8]} detail     {board[:60]:60} {rec['jobs'][0]['title'][:40]}")
+                continue
+            jobs, stated = EXTRACTORS[kind](s)
+            rec = dict(timestamp=d["timestamp"], board=board, source=d["source"], kind=kind,
+                       stated_count=stated, path=d["path"],
+                       jobs=[{"id": k, "title": v} for k, v in jobs.items()])
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            n += 1
+            print(f"{d['timestamp'][:8]} {kind:10} {board[:60]:60} stated={stated} parsed={len(jobs)}")
+    print(f"extract: {n} snapshots → {a.out}")
+
+
+# ---------------------------------------------------------------- timeline
+CAVEATS = """> **読み方の注意**
+> - 初出・最終確認は「保存された時点」。掲載の開始・終了はその間のどこか（時点の間は観測していない）。
+> - 求人の差分は「会社が変わった」より「その時期にどの席が空いていたか」を映す。同じ職名で技術が変わったら、移行と並行チームの両方を疑う。
+> - 公開求人は社員で採りたい席に偏る。業務委託・派遣の席は出にくいので、公開求人の構成から組織全体の構成は推せない。
+> - 公開求人が長く出ないことは、補充をやめたシグナルになりうる。0件の時点は、ページの作りの変化（別サービスへの移転）でないか確かめる。
+"""
+
+
+def d8(ts: str) -> str:
+    return f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
+
+
+def norm_title(t: str) -> str:
+    t = re.sub(r"\s+", "", t)
+    return t.replace("（", "(").replace("）", ")").lower()
+
+
+def cmd_timeline(a):
+    snaps = [json.loads(l) for l in open(a.jobs)]
+    byboard, details = defaultdict(list), defaultdict(list)
+    for s in snaps:
+        if s["kind"] == "detail":
+            details[s["board"]].append(s)
+        else:
+            byboard[s["board"]].append(s)
+    L = ["# 求人の時系列（jobtrail）", "", CAVEATS]
+    for board, ss in byboard.items():
+        ss.sort(key=lambda s: s["timestamp"])
+        # 同日の重複時点は1つに畳む（後のものを残す）
+        day = OrderedDict()
+        for s in ss:
+            day[s["timestamp"][:8]] = s
+        ss = list(day.values())
+        L += [f"## {board}", "", "| 時点 | 出典 | 表示件数 | 抜けた件数 | 新規 | 消えた |", "|---|---|---|---|---|---|"]
+        prev, first, last, title, n = None, {}, {}, {}, defaultdict(int)
+        idsof = defaultdict(set)
+        for s in ss:
+            if a.key == "id":
+                ids = OrderedDict((j["id"], j["title"]) for j in s["jobs"])
+            else:  # 職名で突き合わせる（ID の振り直しに強い。同じ職名の複数枠は1つに畳まれる）
+                ids = OrderedDict((norm_title(j["title"]), j["title"]) for j in s["jobs"])
+            for j in s["jobs"]:
+                idsof[j["id"] if a.key == "id" else norm_title(j["title"])].add(j["id"])
+            for k, t in ids.items():
+                first.setdefault(k, s["timestamp"])
+                last[k] = s["timestamp"]
+                title[k] = t
+                n[k] += 1
+            new = [ids[k] for k in ids if prev is not None and k not in prev]
+            gone = [prev[k] for k in (prev or {}) if k not in ids]
+            sc = "" if s.get("stated_count") is None else str(s["stated_count"])
+            L.append(f"| {d8(s['timestamp'])} | {s['source']} | {sc} | {len(ids)} | "
+                     f"{'<br>'.join(new) if prev is not None else '（最初の時点）'} | {'<br>'.join(gone)} |")
+            prev = ids
+        L += ["", f"職種ごと（{len(first)} 件、初出順。突き合わせは {'ID' if a.key == 'id' else '職名'}）", "",
+              "| ID | 職名 | 初出 | 最終確認 | 時点数 |", "|---|---|---|---|---|"]
+        for k in sorted(first, key=lambda k: (first[k], k)):
+            L.append(f"| {', '.join(sorted(idsof[k]))} | {title[k]} | {d8(first[k])} | {d8(last[k])} | {n[k]} |")
+        multi = [k for k in first if len(idsof[k]) > 1]
+        if a.key != "id" and multi:
+            L += ["", f"> 同じ職名が別の ID で出た職種が {len(multi)} 件ある。ID の振り直しか、同じ職の再掲（一度閉じて再募集）。"
+                  "ID で突き合わせると「消えて新規」に見えるので、職名で突き合わせている。"]
+        L.append("")
+    if details:
+        L += ["## 個別の求人ページの保存（一覧が無い時点の補い）", "",
+              "一覧の保存が無い時期でも、個別ページが保存されていればその時点で掲載中だったと言える。", "",
+              "| 置き場 | ID | 職名（ページの見出し） | 保存された時点 |", "|---|---|---|---|"]
+        for board, ss in details.items():
+            g = defaultdict(list)
+            for s in ss:
+                j = s["jobs"][0]
+                g[(j["id"], j["title"])].append(d8(s["timestamp"]))
+            for (jid, t), ts in sorted(g.items(), key=lambda kv: min(kv[1])):
+                L.append(f"| {board} | {jid} | {t} | {', '.join(sorted(set(ts)))} |")
+        L.append("")
+    out = "\n".join(L)
+    if a.out:
+        open(a.out, "w").write(out)
+        print(f"timeline → {a.out}")
+    else:
+        print(out)
+
+
+# ---------------------------------------------------------------- urls
+def cmd_urls(a):
+    caps = [json.loads(l) for l in open(a.captures)]
+    g = defaultdict(list)
+    for c in caps:
+        u = c["original"].split("?")[0].rstrip("/")
+        g[u].append(c["timestamp"])
+    L = ["| URL | 初回の保存 | 最終の保存 | 保存数 |", "|---|---|---|---|"]
+    for u in sorted(g, key=lambda u: min(g[u])):
+        ts = sorted(g[u])
+        L.append(f"| {u} | {d8(ts[0])} | {d8(ts[-1])} | {len(ts)} |")
+    out = "\n".join(L) + "\n"
+    if a.out:
+        open(a.out, "w").write(out)
+        print(f"urls: {len(g)} → {a.out}")
+    else:
+        print(out)
+
+
+# ---------------------------------------------------------------- selftest
+def selftest():
+    h = ('<p>全 2 件</p><a href="https://hrmos.co/pages/x/jobs/0001"><h2>制御ソフトウェアエンジニア</h2></a>'
+         '<a href="https://hrmos.co/pages/x/jobs/0002"><h2>光学エンジニア</h2></a>')
+    j, c = ex_hrmos(h)
+    assert c == 2 and list(j.values()) == ["制御ソフトウェアエンジニア", "光学エンジニア"], (j, c)
+    lv = '<div class="posting" data-qa-posting-id="abc"><a><h5 data-qa="posting-name">Field Service</h5></a></div>'
+    assert ex_lever(lv)[0] == {"abc": "Field Service"}
+    gh = '<div class="opening"><a href="/x/jobs/123">Optics Engineer</a></div>'
+    assert ex_greenhouse(gh)[0] == {"123": "Optics Engineer"}
+    caps = [{"original": "u", "timestamp": "1", "digest": "a"}, {"original": "u", "timestamp": "2", "digest": "a"},
+            {"original": "u", "timestamp": "3", "digest": "b"}]
+    assert [c["timestamp"] for c in dedupe(caps)] == ["1", "3"]
+    assert list(ex_generic("<p>募集職種</p><p>①研究者（理論）</p><p>②エンジニア（光学）</p>")[0]) == ["研究者（理論）", "エンジニア（光学）"]
+    assert is_detail("https://hrmos.co/pages/x/jobs/0201001") and not is_detail("https://hrmos.co/pages/x/jobs")
+    assert is_detail("https://x.com/en/career/jobs/experimental-physicist/") and not is_detail("https://x.com/en/career/jobs/")
+    print("selftest ok")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = p.add_subparsers(dest="cmd", required=True)
+    s = sp.add_parser("discover"); s.add_argument("--slug", action="append"); s.add_argument("--domain", action="append")
+    s.add_argument("--sleep", type=float, default=6); s.set_defaults(f=cmd_discover)
+    s = sp.add_parser("captures"); s.add_argument("url"); s.add_argument("--prefix", action="store_true")
+    s.add_argument("--source", choices=["wayback", "cc", "both"], default="wayback")
+    s.add_argument("--cc-latest", type=int, default=12, help="Common Crawl の新しい順の索引を何個引くか")
+    s.add_argument("--since"); s.add_argument("--all-status", action="store_true")
+    s.add_argument("--keep-dupes", action="store_true"); s.add_argument("--sleep", type=float, default=4)
+    s.add_argument("-o", "--out", required=True); s.set_defaults(f=cmd_captures)
+    s = sp.add_parser("fetch"); s.add_argument("captures"); s.add_argument("-o", "--out", required=True)
+    s.add_argument("--sleep", type=float, default=6); s.add_argument("--match", help="original に対する正規表現で絞る")
+    s.add_argument("--source", choices=["wayback", "cc", "both"], default="both",
+                   help="Wayback は混むと遅いので、Common Crawl を先に取ると早く読み始められる")
+    s.set_defaults(f=cmd_fetch)
+    s = sp.add_parser("live", help="いまのページを取って時点に足す"); s.add_argument("urls", nargs="+")
+    s.add_argument("-o", "--out", required=True); s.set_defaults(f=cmd_live)
+    s = sp.add_parser("extract"); s.add_argument("snapdir"); s.add_argument("-o", "--out", required=True)
+    s.add_argument("--kind", choices=["auto", *EXTRACTORS], default="auto"); s.set_defaults(f=cmd_extract)
+    s = sp.add_parser("timeline"); s.add_argument("jobs"); s.add_argument("-o", "--out")
+    s.add_argument("--key", choices=["title", "id"], default="title",
+                   help="職種の突き合わせ。既定は職名（採用管理サービスが ID を振り直すことがあるため）")
+    s.set_defaults(f=cmd_timeline)
+    s = sp.add_parser("urls"); s.add_argument("captures"); s.add_argument("-o", "--out"); s.set_defaults(f=cmd_urls)
+    s = sp.add_parser("selftest"); s.set_defaults(f=lambda a: selftest())
+    a = p.parse_args()
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()
