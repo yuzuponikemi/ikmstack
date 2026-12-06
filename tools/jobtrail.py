@@ -622,12 +622,17 @@ CSS_TOKEN = re.compile(r"^(?:[-\d.]+(?:px|%|em|rem|vw|vh|deg|s|fr)?|#[0-9a-fA-F]
                        r"left|right|top|bottom|center)$")
 
 
+def is_ident(line: str) -> bool:
+    """ID・スラッグ・CSS のキーワードらしい ASCII の1語か（日本語の行や "Role" のような見出しは残す）"""
+    return bool(re.fullmatch(r"[A-Za-z0-9_.-]+", line)) and (bool(re.search(r"[\d_.-]", line)) or line.islower())
+
+
 def studio_texts(o, out: list) -> list:
     """STUDIO のページ JSON から、人が読む文字列だけを順に拾う（CSS の値・パス・ID は捨てる）"""
     if isinstance(o, str):
         for line in html.unescape(re.sub(r"<[^>]+>", "\n", o)).splitlines():
             line = line.strip()
-            if (not line or line.startswith(("/", "http", "#")) or re.fullmatch(r"[\w.-]+", line)
+            if (not line or line.startswith(("/", "http", "#")) or is_ident(line)
                     or all(CSS_TOKEN.match(t) for t in re.sub(r"\([^)]*\)", "()", line).split())):
                 continue
             if line not in out:
@@ -735,7 +740,9 @@ def selftest():
     st2 = '"careers/photonic-software-engineer",{"x":118,"y":118},"5debc72e-3137-47a6-9c9f-c7345e5b18aa",['
     assert STUDIO_ROUTE.findall(st2) == [("careers/photonic-software-engineer", "5debc72e-3137-47a6-9c9f-c7345e5b18aa")]
     assert studio_texts({"a": ["0px 0px 60px 0px", "Software Engineer", "/careers", "rgba(1, 2, 3, 0.2)",
-                               "<p>本社（東京都新宿区）</p>", "1px solid #389fc9"]}, []) == ["Software Engineer", "本社（東京都新宿区）"]
+                               "<p>本社（東京都新宿区）</p>", "1px solid #389fc9", "Pythonによる制御系ソフトウェア開発の経験", "Role",
+                               "flex", "5debc72e-3137", "hero_title"]}, []) == [
+        "Software Engineer", "本社（東京都新宿区）", "Pythonによる制御系ソフトウェア開発の経験", "Role"]
     tp = {"recruitmentOpenPageHome": {"recruitmentPageGroups": [{"recruitmentOpenPages": [
         {"id": 128840, "name": "ハードウェア制御ソフトウェアエンジニア", "requisition": {"name": "D03_003_制御"}},
         {"id": 7, "name": "PMO", "requisition": {}}]}]}}
