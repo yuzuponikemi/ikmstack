@@ -379,7 +379,7 @@ def ex_generic(s: str):
     if not out:
         # 小さい会社の採用ページは職種を「①〇〇 ②〇〇」と文で並べることが多い
         body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s, flags=re.S | re.I)
-        body = re.sub(r"<(br|p|div|li|h\d|dt|dd|tr)[^>]*>", "\n", body, flags=re.I)
+        body = re.sub(r"<(br|p|div|li|h\d|dt|dd|tr|td|th)[^>]*>", "\n", body, flags=re.I)
         for line in html.unescape(re.sub(r"<[^>]+>", "", body)).splitlines():
             m = NUMBERED.match(line)
             if m:
@@ -452,6 +452,8 @@ CAVEATS = """> **読み方の注意**
 > - 求人の差分は「会社が変わった」より「その時期にどの席が空いていたか」を映す。同じ職名で技術が変わったら、移行と並行チームの両方を疑う。
 > - 公開求人は社員で採りたい席に偏る。業務委託・派遣の席は出にくいので、公開求人の構成から組織全体の構成は推せない。
 > - 公開求人が長く出ないことは、補充をやめたシグナルになりうる。0件の時点は、ページの作りの変化（別サービスへの移転）でないか確かめる。
+> - Wayback には Common Crawl 由来の保存が混ざる（時刻が秒まで同じ）。同じ時点を独立の2本と数えない。
+> - 個別ページの URL は使い回されることがある（閉じた求人の URL に別の求人が載る）。個別ページは見出しで同定する。
 """
 
 
@@ -562,7 +564,7 @@ def selftest():
     caps = [{"original": "u", "timestamp": "1", "digest": "a"}, {"original": "u", "timestamp": "2", "digest": "a"},
             {"original": "u", "timestamp": "3", "digest": "b"}]
     assert [c["timestamp"] for c in dedupe(caps)] == ["1", "3"]
-    assert list(ex_generic("<p>募集職種</p><p>①研究者（理論）</p><p>②エンジニア（光学）</p>")[0]) == ["研究者（理論）", "エンジニア（光学）"]
+    assert list(ex_generic("<tr><th>募集職種</th><td>①研究者（理論）<br>②エンジニア（光学）</td></tr>")[0]) == ["研究者（理論）", "エンジニア（光学）"]
     assert is_detail("https://hrmos.co/pages/x/jobs/0201001") and not is_detail("https://hrmos.co/pages/x/jobs")
     assert is_detail("https://x.com/en/career/jobs/experimental-physicist/") and not is_detail("https://x.com/en/career/jobs/")
     print("selftest ok")
