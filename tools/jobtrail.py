@@ -15,6 +15,8 @@
   timeline   時点ごとの件数・新規・消滅と、職種ごとの初出・最終確認を Markdown にする
   live       いまのページを取って、同じ置き場に「live」の時点として足す
   urls       前方一致の一覧から、個別求人ページの URL ごとに初回・最終の保存時刻を出す
+  studio     STUDIO で作られたサイトの保存版から、各時点の公開版の求人本文を取り戻す
+             （保存版の HTML には本文が無く、公開版ごとのページの JSON が別の置き場に残っている）
 
 例:
   python3 jobtrail.py discover --slug yaqumo --domain yaqumo.com
@@ -24,6 +26,7 @@
   python3 jobtrail.py timeline jobs.jsonl -o timeline.md
   python3 jobtrail.py captures https://hrmos.co/pages/yaqumo/jobs/ --prefix -o jobcaps.jsonl
   python3 jobtrail.py urls jobcaps.jsonl -o joburls.md
+  python3 jobtrail.py studio snap/ -o studio/
 
 読み方の注意（E068 で本人に確かめて分かったこと。timeline の出力にも書く）:
 - 初出・最終確認は「保存された時点」で、掲載期間そのものではない。時点の間は観測していない。
@@ -368,14 +371,44 @@ JOBLINK = re.compile(r'<a[^>]+href="([^"]*(?:/jobs?/|/careers?/|/recruit/|/posit
 NUMBERED = re.compile(r"^\s*([①-⑳]|\(\d{1,2}\)|（\d{1,2}）)\s*(.{2,80})$")
 
 
+GENERIC_LINK = re.compile(r"^(apply( now)?|learn more|read more|see more|more|view( job| details)?|details?|"
+                          r"open|詳細|詳しく見る|もっと見る|応募する|応募|エントリー)$", re.I)
+LISTING_ROOT = re.compile(r"/(jobs?|careers?|recruit|positions?|openings?)$", re.I)
+
+
+def slug_title(key: str) -> str:
+    return re.sub(r"[-_]+", " ", key).strip()
+
+
+def ex_routes(s: str):
+    """ノーコードのサイト（STUDIO・Nuxt など）は、本文の代わりにサイト全体のページの一覧を JSON で埋め込む。
+    そこから求人のページ（careers/<slug> など）を拾う。これは「掲載中の職」ではなく「その時点でページが存在した職」。"""
+    out = OrderedDict()
+    for path in re.findall(r'"/?((?:careers?|jobs?|recruit|positions?)(?:/[A-Za-z0-9][A-Za-z0-9_-]*)+)"', s):
+        key = path.rsplit("/", 1)[-1]
+        if key.lower() in ("apply", "jobs", "entry", "form", "thanks"):
+            continue
+        out.setdefault(key, slug_title(key))
+    return out
+
+
 def ex_generic(s: str):
     out = OrderedDict()
     for href, t in JOBLINK.findall(s):
+        path = href.split("?")[0].rstrip("/")
+        if LISTING_ROOT.search(path):
+            continue  # 一覧そのものへのリンク（ナビゲーション）
+        key = path.rsplit("/", 1)[-1] or href
         t = text(t)
-        if not t or len(t) < 3 or len(t) > 150:
+        if not t or len(t) > 150:
             continue
-        key = href.split("?")[0].rstrip("/").rsplit("/", 1)[-1] or href
-        out.setdefault(key, t)
+        if GENERIC_LINK.match(t) or len(t) < 3:
+            t = slug_title(key)  # 「Apply Now」のようなボタンの文字は職名にしない
+            out.setdefault(key, t)
+        else:
+            if key in out and out[key] == slug_title(key):
+                out[key] = t  # 先にボタンの文字で入っていたら、本当の職名で上書き
+            out.setdefault(key, t)
     if not out:
         # 小さい会社の採用ページは職種を「①〇〇 ②〇〇」と文で並べることが多い
         body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s, flags=re.S | re.I)
@@ -389,7 +422,8 @@ def ex_generic(s: str):
 
 
 DETAIL = [re.compile(p) for p in (r"/pages/[^/]+/jobs/\d+", r"jobs\.lever\.co/[^/]+/[0-9a-f-]{36}",
-                                     r"/jobs/\d{4,}$", r"/career/jobs/[^/]+", r"/careers?/[^/]+/[^/]+")]
+                                     r"/jobs/\d{4,}$", r"/career/jobs/[^/]+", r"/careers?/[^/]+/[^/]+",
+                                     r"jobs\.ashbyhq\.com/[^/]+/[0-9a-f-]{36}", r"/positions/[^/]+$")]
 
 
 def is_detail(url: str) -> bool:
@@ -421,7 +455,7 @@ def cmd_extract(a):
     n = 0
     with open(a.out, "w") as f:
         for d in idx:
-            if not d.get("ok"):
+            if not d.get("ok") or (a.match and not re.search(a.match, d["original"])):
                 continue
             s = open(os.path.join(a.snapdir, d["path"]), encoding="utf-8", errors="replace").read()
             kind = a.kind if a.kind != "auto" else guess_kind(d["original"])
@@ -437,6 +471,12 @@ def cmd_extract(a):
                 print(f"{d['timestamp'][:8]} detail     {board[:60]:60} {rec['jobs'][0]['title'][:40]}")
                 continue
             jobs, stated = EXTRACTORS[kind](s)
+            if not jobs and kind == "generic":
+                routes = ex_routes(s)
+                if routes:
+                    # ページ一覧はサイトのどのページにも同じものが入っているので、サイト単位の1本の時系列にまとめる
+                    jobs, kind = routes, "routes"
+                    board = board.split("/", 1)[0] + "（サイトのページ一覧）"
             rec = dict(timestamp=d["timestamp"], board=board, source=d["source"], kind=kind,
                        stated_count=stated, path=d["path"],
                        jobs=[{"id": k, "title": v} for k, v in jobs.items()])
@@ -482,7 +522,11 @@ def cmd_timeline(a):
         for s in ss:
             day[s["timestamp"][:8]] = s
         ss = list(day.values())
-        L += [f"## {board}", "", "| 時点 | 出典 | 表示件数 | 抜けた件数 | 新規 | 消えた |", "|---|---|---|---|---|---|"]
+        L += [f"## {board}", ""]
+        if any(x["kind"] == "routes" for x in ss):
+            L += ["> 出典の欄に「（ページ一覧）」とある時点は、サイトに埋め込まれたページの一覧から拾った。"
+                  "**掲載中の職ではなく、その時点でページが存在した職**（閉じた求人のページが残っていることがある）。", ""]
+        L += ["| 時点 | 出典 | 表示件数 | 抜けた件数 | 新規 | 消えた |", "|---|---|---|---|---|---|"]
         prev, first, last, title, n = None, {}, {}, {}, defaultdict(int)
         idsof = defaultdict(set)
         for s in ss:
@@ -500,7 +544,8 @@ def cmd_timeline(a):
             new = [ids[k] for k in ids if prev is not None and k not in prev]
             gone = [prev[k] for k in (prev or {}) if k not in ids]
             sc = "" if s.get("stated_count") is None else str(s["stated_count"])
-            L.append(f"| {d8(s['timestamp'])} | {s['source']} | {sc} | {len(ids)} | "
+            src = s["source"] + ("（ページ一覧）" if s["kind"] == "routes" else "")
+            L.append(f"| {d8(s['timestamp'])} | {src} | {sc} | {len(ids)} | "
                      f"{'<br>'.join(new) if prev is not None else '（最初の時点）'} | {'<br>'.join(gone)} |")
             prev = ids
         L += ["", f"職種ごと（{len(first)} 件、初出順。突き合わせは {'ID' if a.key == 'id' else '職名'}）", "",
@@ -530,6 +575,82 @@ def cmd_timeline(a):
         print(f"timeline → {a.out}")
     else:
         print(out)
+
+
+# ---------------------------------------------------------------- studio
+STUDIO_PUB = re.compile(r"storage\.googleapis\.com/studio-publish/projects/([A-Za-z0-9]+)/([A-Za-z0-9]+)/")
+STUDIO_ROUTE = re.compile(r'"((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+)",\{"x":\d+,"y":\d+\},(?:\d+,)?(?:"page",)?"([0-9a-f-]{36})"')
+CSS_TOKEN = re.compile(r"^(?:[-\d.]+(?:px|%|em|rem|vw|vh|deg|s|fr)?|#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|"
+                       r"(?:rgba?|translate|var|calc|hsla?)\(\)|solid|dashed|dotted|inset|none|auto|"
+                       r"left|right|top|bottom|center)$")
+
+
+def studio_texts(o, out: list) -> list:
+    """STUDIO のページ JSON から、人が読む文字列だけを順に拾う（CSS の値・パス・ID は捨てる）"""
+    if isinstance(o, str):
+        for line in html.unescape(re.sub(r"<[^>]+>", "\n", o)).splitlines():
+            line = line.strip()
+            if (not line or line.startswith(("/", "http", "#")) or re.fullmatch(r"[\w.-]+", line)
+                    or all(CSS_TOKEN.match(t) for t in re.sub(r"\([^)]*\)", "()", line).split())):
+                continue
+            if line not in out:
+                out.append(line)
+    elif isinstance(o, dict):
+        for v in o.values():
+            studio_texts(v, out)
+    elif isinstance(o, list):
+        for v in o:
+            studio_texts(v, out)
+    return out
+
+
+def cmd_studio(a):
+    idx = [json.loads(l) for l in open(os.path.join(a.snapdir, "fetched.jsonl"))]
+    pubs = OrderedDict()  # (project, publish) -> {"ts": [...], "routes": {route: uuid}}
+    for d in idx:
+        if not d.get("ok"):
+            continue
+        s = open(os.path.join(a.snapdir, d["path"]), encoding="utf-8", errors="replace").read()
+        m = STUDIO_PUB.search(s)
+        if not m:
+            continue
+        e = pubs.setdefault(m.groups(), {"ts": set(), "routes": OrderedDict()})
+        e["ts"].add(d["timestamp"])
+        for route, uuid in STUDIO_ROUTE.findall(s):
+            if re.search(a.match, route):
+                e["routes"].setdefault(route, uuid)
+    if not pubs:
+        sys.exit("STUDIO の公開版を参照する保存版が無い（STUDIO 製のサイトではない）")
+    os.makedirs(a.out, exist_ok=True)
+    L = ["# STUDIO の公開版から取り戻した求人の本文", "",
+         "> 保存版の HTML が参照する公開版（publish）ごとに、ページの JSON を取った。公開版は作り直すたびに新しい ID になり、"
+         "古い公開版の JSON が残っていることがある。**本文はその公開版の時点のもの**で、参照した保存版の時点は下の表のとおり。", "",
+         "| 公開版 | 参照した保存版の時点 | ページ | 結果 | 本文（先頭） |", "|---|---|---|---|---|"]
+    with open(os.path.join(a.out, "studio.jsonl"), "w") as f:
+        for (proj, pub), e in pubs.items():
+            ts = sorted(e["ts"])
+            for route, uuid in e["routes"].items():
+                url = f"https://storage.googleapis.com/studio-publish/projects/{proj}/{pub}/page-views/{uuid}.json"
+                code, body = http_get(url, tries=2)
+                lines = []
+                if code == 200:
+                    try:
+                        lines = studio_texts(json.loads(body), [])
+                    except ValueError:
+                        code = -1
+                name = f"{pub}__{slugify(route)}"
+                if lines:
+                    open(os.path.join(a.out, name + ".txt"), "w").write("\n".join(lines) + "\n")
+                    open(os.path.join(a.out, name + ".json"), "wb").write(body)
+                f.write(json.dumps(dict(project=proj, publish=pub, snapshots=ts, route=route, uuid=uuid, url=url,
+                                        code=code, path=(name + ".txt") if lines else None,
+                                        head=lines[:1]), ensure_ascii=False) + "\n")
+                L.append(f"| {pub} | {d8(ts[0])}〜{d8(ts[-1])}（{len(ts)}） | {route} | {code} | "
+                         f"{' / '.join(lines[:2])[:80] if lines else ''} |")
+                print(f"{code} {pub} {route}")
+                time.sleep(a.sleep)
+    open(os.path.join(a.out, "studio.md"), "w").write("\n".join(L) + "\n")
+    print(f"studio: {sum(len(e['routes']) for e in pubs.values())} pages in {len(pubs)} publishes → {a.out}")
 
 
 # ---------------------------------------------------------------- urls
@@ -567,6 +688,17 @@ def selftest():
     assert list(ex_generic("<tr><th>募集職種</th><td>①研究者（理論）<br>②エンジニア（光学）</td></tr>")[0]) == ["研究者（理論）", "エンジニア（光学）"]
     assert is_detail("https://hrmos.co/pages/x/jobs/0201001") and not is_detail("https://hrmos.co/pages/x/jobs")
     assert is_detail("https://x.com/en/career/jobs/experimental-physicist/") and not is_detail("https://x.com/en/career/jobs/")
+    g = ('<a href="https://x.com/careers/">Careers</a><div><h3>Software Engineer</h3>'
+         '<a href="https://x.com/positions/software-engineer/">Apply Now</a></div>')
+    assert ex_generic(g)[0] == {"software-engineer": "software engineer"}, ex_generic(g)
+    st = '{"meta":1},"careers/apply/optical-engineer",{"x":1},"careers/research-staff",[1],"careers/apply"'
+    assert list(ex_routes(st)) == ["optical-engineer", "research-staff"], ex_routes(st)
+    assert is_detail("https://nano-qt.com/positions/software-engineer/") and not is_detail("https://nano-qt.com/positions/")
+    assert is_detail("https://jobs.ashbyhq.com/x/457b7524-9005-484c-86a7-65992c1b1189/application")
+    st2 = '"careers/photonic-software-engineer",{"x":118,"y":118},"5debc72e-3137-47a6-9c9f-c7345e5b18aa",['
+    assert STUDIO_ROUTE.findall(st2) == [("careers/photonic-software-engineer", "5debc72e-3137-47a6-9c9f-c7345e5b18aa")]
+    assert studio_texts({"a": ["0px 0px 60px 0px", "Software Engineer", "/careers", "rgba(1, 2, 3, 0.2)",
+                               "<p>本社（東京都新宿区）</p>", "1px solid #389fc9"]}, []) == ["Software Engineer", "本社（東京都新宿区）"]
     print("selftest ok")
 
 
@@ -589,12 +721,17 @@ def main():
     s = sp.add_parser("live", help="いまのページを取って時点に足す"); s.add_argument("urls", nargs="+")
     s.add_argument("-o", "--out", required=True); s.set_defaults(f=cmd_live)
     s = sp.add_parser("extract"); s.add_argument("snapdir"); s.add_argument("-o", "--out", required=True)
-    s.add_argument("--kind", choices=["auto", *EXTRACTORS], default="auto"); s.set_defaults(f=cmd_extract)
+    s.add_argument("--kind", choices=["auto", *EXTRACTORS], default="auto")
+    s.add_argument("--match", help="この正規表現に合う URL の保存だけを読む（チーム紹介などを除く）")
+    s.set_defaults(f=cmd_extract)
     s = sp.add_parser("timeline"); s.add_argument("jobs"); s.add_argument("-o", "--out")
     s.add_argument("--key", choices=["title", "id"], default="title",
                    help="職種の突き合わせ。既定は職名（採用管理サービスが ID を振り直すことがあるため）")
     s.set_defaults(f=cmd_timeline)
     s = sp.add_parser("urls"); s.add_argument("captures"); s.add_argument("-o", "--out"); s.set_defaults(f=cmd_urls)
+    s = sp.add_parser("studio"); s.add_argument("snapdir"); s.add_argument("-o", "--out", required=True)
+    s.add_argument("--match", default=r"^(careers?|jobs?|recruit|positions?)/", help="取るページの経路（正規表現）")
+    s.add_argument("--sleep", type=float, default=0.5); s.set_defaults(f=cmd_studio)
     s = sp.add_parser("selftest"); s.set_defaults(f=lambda a: selftest())
     a = p.parse_args()
     a.f(a)
