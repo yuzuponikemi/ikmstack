@@ -8,15 +8,26 @@
 サブコマンド（上から順に使う）:
 
   discover   よくある採用管理サービス（HRMOS・Lever・Greenhouse・Ashby・HERP ほか）と
-             自社サイトの採用パスに、保存版があるかを当てる
-  captures   1つの URL（または前方一致）の保存版の一覧を取る → captures.jsonl
-  fetch      保存版の本文を取る（Wayback は id_ で原文、Common Crawl は WARC の範囲取得）
-  extract    保存した本文から求人（ID・職名）を抜く → jobs.jsonl
-  timeline   時点ごとの件数・新規・消滅と、職種ごとの初出・最終確認を Markdown にする
-  live       いまのページを取って、同じ置き場に「live」の時点として足す
+             自社サイトの採用パスに、保存版があるかを当てる。前方一致は区切り（/ ? #）つきで数え、
+             別会社の綴り（jizai に対する jizaie）は「区切りの外」に分ける。重なる型は1回の照会にまとめ、
+             照会の数は --max-queries（既定 30）まで。--only hrmos,herp,site で段階的に当たれる
+  captures   1つの URL（または前方一致）の保存版の一覧を取る → captures.jsonl。
+             最後に Wayback と Common Crawl の結果（どの索引が失敗したか）をまとめて出す
+  fetch      保存版の本文を取る（Wayback は id_ で原文、Common Crawl は WARC の範囲取得）。
+             captures の出力のほか、自分で用意した一覧（{timestamp, url} の jsonl・CDX の JSON・
+             「時刻 URL」の行）も渡せる。1回の要求は --deadline 秒で打ち切る。gzip の本文は展開して保存する
+  extract    保存した本文から求人を抜く → jobs.jsonl。一覧は ID・職名（Lever は部門・チーム・勤務地・
+             勤務形態・雇用形態も）。個別ページは職名・本文・掲載日（JSON-LD の datePosted）・求人データの
+             識別子（identifier。Talentio は募集コード）と「募集終了」等の表示。同じ日・同じ中身の重複は落とす
+  timeline   時点ごとの件数・新規・消滅と、職種ごとの初出・最終確認を Markdown にする。
+             突き合わせは職名（既定）・ID・識別子（--key ident。HRMOS の URL の使い回しに強い）。
+             HERP の旧形式 /v1/<slug> と新形式 /careers/companies/<slug>/jobs は1つの置き場にまとめる
+  live       いまのページを取って、同じ置き場に「live」の時点として足す。
+             --lever <会社> は Lever の公開 API から全求人の本文・作成日時・給与幅を取る
   urls       前方一致の一覧から、個別求人ページの URL ごとに初回・最終の保存時刻を出す
   studio     STUDIO で作られたサイトの保存版から、各時点の公開版の求人本文を取り戻す
-             （保存版の HTML には本文が無く、公開版ごとのページの JSON が別の置き場に残っている）
+             （保存版の HTML には本文が無く、公開版ごとのページの JSON が別の置き場に残っている）。
+             ページの表は保存版の HTML と公開版の index.json の両方から読む
 
 例:
   python3 jobtrail.py discover --slug yaqumo --domain yaqumo.com
@@ -27,6 +38,10 @@
   python3 jobtrail.py captures https://hrmos.co/pages/yaqumo/jobs/ --prefix -o jobcaps.jsonl
   python3 jobtrail.py urls jobcaps.jsonl -o joburls.md
   python3 jobtrail.py studio snap/ -o studio/
+  python3 jobtrail.py fetch my_list.txt -o snap/            # 1行に「20260808183754 https://...」
+  python3 jobtrail.py live --lever mujininc -o snap/        # Lever の公開 API
+  python3 jobtrail.py timeline jobs.jsonl --key ident       # HRMOS: 求人データの識別子で突き合わせる
+  python3 jobtrail.py selftest                              # 外へ出ない小さなテスト
 
 読み方の注意（E070（シンクサイト）で本人に確かめて分かったこと。timeline の出力にも書く）:
 - 初出・最終確認は「保存された時点」で、掲載期間そのものではない。時点の間は観測していない。
@@ -34,6 +49,7 @@
   同じ職名で技術が変わったら、移行と並行チームの両方を疑う。
 - 公開求人は社員で採りたい席（リーダー・管理職）に偏る。業務委託の席は出にくい。
 - 公開求人が長く出ないことは、補充をやめたシグナルになりうる。
+- HRMOS は数字の URL を別の求人に使い回す。HERP の新形式の datePosted は日本時間を UTC と表示しているとみられる。
 
 外部への要求には固定の汎用 User-Agent だけを付け、利用者の情報は送らない。
 """
@@ -1466,6 +1482,7 @@ def selftest_net():
     code, body = http_get(f"http://127.0.0.1:{srv.server_port}/", tries=1, deadline=1.0, timeout=30)
     assert code == 0 and b"deadline" in body and time.monotonic() - t0 < 5, (code, body[:80])
     srv.shutdown()
+    srv.server_close()
 
     with tempfile.TemporaryDirectory() as d:
         # 自前の一覧（jsonl・CDX の JSON・「時刻 URL」のテキスト）を fetch に渡せる
