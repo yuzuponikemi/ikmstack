@@ -416,15 +416,28 @@ def cmd_fetch(a):
             time.sleep(a.sleep)
 
 
+LEVER_API = "https://api.lever.co/v0/postings/{c}?mode=json"
+
+
 def cmd_live(a):
-    """いまのページを取って、保存版と同じ置き場に「live」の時点として足す。"""
+    """いまのページを取って、保存版と同じ置き場に「live」の時点として足す。
+    --lever は Lever の公開 API の JSON を取る（extract で一覧として読み、本文・作成日時・給与幅も残す）。"""
+    targets = [(u, "html") for u in a.urls] + [(LEVER_API.format(c=c), "json") for c in a.lever or []]
+    if not targets:
+        sys.exit("取る URL か --lever COMPANY を渡す")
     os.makedirs(a.out, exist_ok=True)
     ts = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     with open(os.path.join(a.out, "fetched.jsonl"), "a") as idx:
-        for url in a.urls:
-            code, body = http_get(url, tries=2)
-            ok = code == 200 and len(body) > 500
-            name = f"{ts}__live__{slugify(url)}.html"
+        for url, typ in targets:
+            code, body = http_get(url)
+            if typ == "json":
+                try:
+                    ok = code == 200 and isinstance(json.loads(body), list)
+                except ValueError:
+                    ok = False
+            else:
+                ok = code == 200 and len(body) > 500
+            name = f"{ts}__live__{slugify(url)}.{'json' if typ == 'json' else 'html'}"
             if ok:
                 open(os.path.join(a.out, name), "wb").write(body)
             idx.write(json.dumps(dict(timestamp=ts, original=url, source="live", ok=ok, code=code,
@@ -443,9 +456,30 @@ def text(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def html_lines(fr: str) -> str:
+    """本文の HTML を行の形の文字にする（見出しは ■、箇条は ・）。"""
+    fr = fr.replace("\x00", "")
+    fr = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", "", fr)
+    fr = re.sub(r"(?i)<h[1-6][^>]*>", "\n■", fr)
+    fr = re.sub(r"(?i)<li[^>]*>", "\n・", fr)
+    fr = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>|<p[^>]*>|</tr>|</dt>|</dd>", "\n", fr)
+    fr = html.unescape(re.sub(r"<[^>]+>", "", fr)).replace("\xa0", " ")
+    out = []
+    for ln in fr.split("\n"):
+        ln = re.sub(r"[ \t]+", " ", ln).strip()
+        if not ln:
+            continue
+        if out and out[-1] in ("■", "・"):
+            out[-1] += ln
+            continue
+        out.append(ln)
+    return "\n".join(l for l in out if l not in ("■", "・"))
+
+
 def ex_hrmos(s: str):
+    """HRMOS の一覧。求人の URL は数字（0201001）とは限らず、会社が付けた英数字（FV-404-SW）もある。"""
     out = OrderedDict()
-    parts = re.split(r'(<a[^>]+href="[^"]*/pages/[^/"]+/jobs/(\d+)[^"]*"[^>]*>)', s)
+    parts = re.split(r'(<a[^>]+href="[^"]*/pages/[^/"]+/jobs/([A-Za-z0-9_-]+)[^"]*"[^>]*>)', s)
     for i in range(1, len(parts), 3):
         jid, body = parts[i + 1], parts[i + 2]
         if jid in out:
@@ -458,11 +492,65 @@ def ex_hrmos(s: str):
     return out, (int(m.group(1)) if m else None)
 
 
+LEVER_MARK = re.compile(r'<div class="large-category-header">(.*?)</div>|'
+                        r'<div class="posting-category-title[^"]*">(.*?)</div>|data-qa-posting-id="([^"]+)"', re.S)
+
+
 def ex_lever(s: str):
+    """Lever の一覧。職名に加えて、部門（department）・チーム・勤務地・勤務形態（workplaceType）・雇用形態（commitment）。"""
     out = OrderedDict()
-    for pid, t in re.findall(r'data-qa-posting-id="([^"]+)".*?<h5[^>]*>(.*?)</h5>', s, re.S):
-        out.setdefault(pid, text(t))
+    dept = team = None
+    marks = list(LEVER_MARK.finditer(s))
+    for i, m in enumerate(marks):
+        if m.group(1) is not None:
+            dept, team = text(m.group(1)), None
+            continue
+        if m.group(2) is not None:
+            team = text(m.group(2))
+            continue
+        b = s[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(s)]
+        t = re.search(r"<h5[^>]*>(.*?)</h5>", b, re.S)
+        if not t:
+            continue
+
+        def cat(c):
+            x = re.search(r'<span[^>]*class="[^"]*\b' + c + r'\b[^"]*"[^>]*>(.*?)</span>', b, re.S)
+            return (text(x.group(1)).replace("—", "").strip(" /") or None) if x else None
+        out.setdefault(m.group(3), {"title": text(t.group(1)), "department": dept, "team": team,
+                                    "location": cat("location"), "workplaceType": cat("workplaceTypes"),
+                                    "commitment": cat("commitment")})
     return out, None
+
+
+def ms_date(ms) -> str | None:
+    try:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(ms) / 1000))
+    except (TypeError, ValueError):
+        return None
+
+
+def lever_api_body(p: dict) -> str:
+    parts = [p.get("opening") or "", p.get("descriptionBody") or p.get("description") or ""]
+    for l in p.get("lists") or []:
+        parts.append(f"<h3>{l.get('text', '')}</h3><ul>{l.get('content', '')}</ul>")
+    parts.append(p.get("additional") or "")
+    return html_lines("\n".join(parts))
+
+
+def ex_lever_api(s: str):
+    """Lever の公開 API（live --lever）の JSON。一覧の項目に、本文・作成日時（createdAt）・給与幅（salaryRange）を足す。"""
+    out = OrderedDict()
+    try:
+        d = json.loads(s)
+    except ValueError:
+        return out, None
+    for p in d if isinstance(d, list) else []:
+        c = p.get("categories") or {}
+        out[p["id"]] = {"title": p.get("text"), "department": c.get("department"), "team": c.get("team"),
+                        "location": c.get("location"), "workplaceType": p.get("workplaceType"),
+                        "commitment": c.get("commitment"), "created": ms_date(p.get("createdAt")),
+                        "salaryRange": p.get("salaryRange"), "body": lever_api_body(p)}
+    return out, len(out)
 
 
 def ex_greenhouse(s: str):
@@ -481,20 +569,29 @@ def ex_ashby(s: str):
     return out, None
 
 
-def ex_talentio(s: str):
-    """Talentio の求人ボードは、求人の一覧を data-react-props 属性の JSON に持つ（本文の HTML は空）。
-    ID は社内の募集コード（例 D03_003）があればそれ、無ければページ番号。"""
-    out = OrderedDict()
+def react_props(s: str):
     for raw in re.findall(r'data-react-props="([^"]+)"', s):
         try:
             d = json.loads(html.unescape(raw))
         except ValueError:
             continue
+        if isinstance(d, dict):
+            yield d
+
+
+TALENTIO_CODE = re.compile(r"([A-Z]\d+_\d+)")
+
+
+def ex_talentio(s: str):
+    """Talentio の求人ボードは、求人の一覧を data-react-props 属性の JSON に持つ（本文の HTML は空）。
+    ID は社内の募集コード（例 D03_003）があればそれ、無ければページ番号。"""
+    out = OrderedDict()
+    for d in react_props(s):
         home = d.get("recruitmentOpenPageHome") or {}
         for g in home.get("recruitmentPageGroups") or []:
             for pg in g.get("recruitmentOpenPages") or []:
                 req = (pg.get("requisition") or {}).get("name") or ""
-                m = re.match(r"([A-Z]\d+_\d+)", req)
+                m = TALENTIO_CODE.match(req)
                 out.setdefault(m.group(1) if m else str(pg.get("id")), pg.get("name") or req)
     return out, None
 
@@ -567,7 +664,7 @@ def ex_generic(s: str):
     return out, None
 
 
-DETAIL = [re.compile(p) for p in (r"/pages/[^/]+/jobs/\d+", r"jobs\.lever\.co/[^/]+/[0-9a-f-]{36}",
+DETAIL = [re.compile(p) for p in (r"/pages/[^/]+/jobs/[A-Za-z0-9_-]+", r"jobs\.lever\.co/[^/]+/[0-9a-f-]{36}",
                                      r"/jobs/\d{4,}$", r"/career/jobs/[^/]+", r"/careers?/[^/]+/[^/]+",
                                      r"jobs\.ashbyhq\.com/[^/]+/[0-9a-f-]{36}", r"/positions/[^/]+$",
                                      r"open\.talentio\.com/.*/pages/\d+")]
@@ -580,7 +677,40 @@ def is_detail(url: str) -> bool:
     u = url.split("?")[0].rstrip("/")
     if "herp.careers" in u:  # 汎用の /careers/x/y に当たってしまうので HERP は専用に判定する
         return bool(HERP_DETAIL.search(u))
+    if "api.lever.co" in u:
+        return False
     return any(p.search(u) for p in DETAIL)
+
+
+# 個別ページの URL から（置き場, 求人 ID）を切り出す型。当たらなければ最後の区切りで切る
+DETAIL_ID = [re.compile(p) for p in (r"jobs\.lever\.co/[^/]+/([0-9a-f-]{36})", r"jobs\.ashbyhq\.com/[^/]+/([0-9a-f-]{36})",
+                                        r"hrmos\.co/pages/[^/]+/jobs/([A-Za-z0-9_-]+)", r"talentio\.com/.*/pages/(\d+)")]
+
+
+def detail_key(board: str) -> tuple[str, str]:
+    for p in DETAIL_ID:
+        m = p.search(board)
+        if m:
+            return board[:m.start(1)].rstrip("/"), m.group(1)
+    b, _, jid = board.rpartition("/")
+    return b, jid
+
+
+HERP_BOARD = re.compile(r"^herp\.careers/(?:v1/([^/?]+)|careers/companies/([^/?]+)/jobs)$")
+LEVER_API_BOARD = re.compile(r"^api\.lever\.co/v0/postings/([^/?]+)")
+
+
+def canon_board(board: str) -> str:
+    """同じ求人の集まりを指す別の URL を1つの置き場にまとめる。
+    HERP の旧形式 /v1/<slug> と新形式 /careers/companies/<slug>/jobs は同じ求人 ID を使う → herp.careers/<slug>。
+    Lever の公開 API は一覧ページと同じ → jobs.lever.co/<company>。"""
+    m = HERP_BOARD.match(board)
+    if m:
+        return f"herp.careers/{m.group(1) or m.group(2)}"
+    m = LEVER_API_BOARD.match(board)
+    if m:
+        return f"jobs.lever.co/{m.group(1)}"
+    return board
 
 
 def detail_title(s: str) -> str:
@@ -589,6 +719,121 @@ def detail_title(s: str) -> str:
         if m and text(m.group(1)):
             return text(m.group(1))[:150]
     return ""
+
+
+LDJSON = re.compile(r'<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>', re.S | re.I)
+
+
+def ld_jobpostings(s: str) -> list[dict]:
+    """ページに埋め込まれた求人データ（JSON-LD の JobPosting）。"""
+    out = []
+    for raw in LDJSON.findall(s):
+        d = None
+        for cand in (raw.strip(), html.unescape(raw.strip())):
+            try:
+                d = json.loads(cand, strict=False)
+                break
+            except ValueError:
+                continue
+        items = d if isinstance(d, list) else (d.get("@graph") or [d]) if isinstance(d, dict) else []
+        for it in items:
+            t = it.get("@type") if isinstance(it, dict) else None
+            if t == "JobPosting" or (isinstance(t, list) and "JobPosting" in t):
+                out.append(it)
+    return out
+
+
+def ld_ident(p: dict) -> str | None:
+    v = p.get("identifier")
+    if isinstance(v, list):
+        v = v[0] if v else None
+    if isinstance(v, dict):
+        v = v.get("value") or v.get("name")
+    return str(v) if v not in (None, "") else None
+
+
+def lever_detail(s: str) -> dict | None:
+    t = re.search(r'<div class="posting-headline">\s*<h2>(.*?)</h2>', s, re.S)
+    if not t:
+        return None
+    cats = re.findall(r'<div [^>]*class="[^"]*posting-categor[^"]*\b(location|department|commitment|workplaceTypes)\b[^"]*"'
+                      r'[^>]*>(.*?)</div>', s, re.S)
+    sal = re.search(r'data-qa="salary-range"[^>]*>(.*?)</div>', s, re.S)
+    i = s.find('<div class="section-wrapper page-full-width"', s.find("posting-header"))
+    j = s.find("last-section-apply", i)
+    r = {"title": text(t.group(1)), "body": html_lines(s[i:j if j > 0 else len(s)]) if i > 0 else ""}
+    for k, v in cats:
+        r["workplaceType" if k == "workplaceTypes" else k] = text(v).strip(" /") or None
+    if sal:
+        r["salary"] = text(sal.group(1))
+    return r
+
+
+def talentio_detail(s: str) -> dict | None:
+    """Talentio の個別ページ。本文は data-react-props の recruitmentOpenPage の
+    requisitionDetails（職務・応募資格など）と jobDescriptionDetails（勤務形態・給与・福利厚生など）にある。"""
+    for d in react_props(s):
+        p = d.get("recruitmentOpenPage")
+        if not isinstance(p, dict):
+            continue
+        L = []
+        for det in (p.get("requisitionDetails") or []) + (p.get("jobDescriptionDetails") or []):
+            if det.get("selected") is False:
+                continue
+            v = det.get("value")
+            v = "\n".join(str(x) for x in v if x) if isinstance(v, list) else str(v or "")
+            L += ["■" + str(det.get("name") or "").strip(), v.replace("\r", "").strip(), ""]
+        m = TALENTIO_CODE.match((p.get("requisition") or {}).get("name") or "")
+        return {"title": (p.get("name") or "").strip(), "body": "\n".join(L).strip(),
+                "ident": m.group(1) if m else None}
+    return None
+
+
+# 閉じた求人のページの表示。本文の中の「定員に達し次第募集終了」に当たらないよう、
+# 見出し・ボタンなど短い要素の文字全体がこの形のときだけ「終了」とみなす。
+CLOSED_TEXT = re.compile(
+    r"^(?:募集終了(?:しています|しました|です)?|応募終了しました.*|この(?:募集|求人)は.{0,20}終了.*|募集は終了しました.*|"
+    r"掲載(?:を)?終了(?:しました|しています)?|お探しの求人が見つかりません.*|この求人は現在募集を行っていない.*|"
+    r"this job is no longer.*|this position (?:is|has been) (?:closed|filled).*|"
+    r"(?:the )?job (?:posting )?you(?:'|’| a)re looking for (?:is no longer|was not found|has been).*|"
+    r"sorry, we couldn(?:'|’)t find anything here.*|no longer accepting applications.*)$", re.I)
+SHORT_EL = re.compile(r"<(title|h[1-4]|a|button|p|div|span|strong)\b[^>]*>([^<]{1,160})</\1>", re.I)
+
+
+def closed_marker(s: str) -> str | None:
+    body = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", s)
+    for _, t in SHORT_EL.findall(body):
+        t = re.sub(r"\s+", " ", html.unescape(t)).strip()
+        if CLOSED_TEXT.match(t):
+            return t[:60]
+    return None
+
+
+HERP_NEW_TZ = ("HERP 新形式の datePosted は日本時間を UTC（Z）と表示している疑い（同じ求人の旧形式より9時間遅い）。"
+               "記録はそのまま。旧形式の値があればそちらを使う")
+
+
+def detail_info(s: str, url: str, kind: str, empty_as_closed: bool = False) -> dict:
+    """個別の求人ページから、職名・本文・掲載日（JSON-LD の datePosted）・求人データの識別子（identifier）・
+    終了の表示を取る。値の無いものは入れない。"""
+    r = {"title": detail_title(s)}
+    jp = ld_jobpostings(s)
+    if jp:
+        p = jp[0]
+        r.update(title=text(p.get("title") or "") or r["title"], posted=p.get("datePosted"),
+                 valid_through=p.get("validThrough"), ident=ld_ident(p),
+                 employment=p.get("employmentType"), body=html_lines(p.get("description") or ""))
+        if "herp.careers/careers/companies/" in url and p.get("datePosted"):
+            r["posted_note"] = HERP_NEW_TZ
+    extra = lever_detail(s) if kind == "lever" else talentio_detail(s) if kind == "talentio" else None
+    if extra:
+        r.update({k: v for k, v in extra.items() if v})
+    c = closed_marker(s)
+    if c:
+        r["closed"] = c
+    elif empty_as_closed and not r.get("body") and len(text(s).replace(r["title"], "")) < 200:
+        r["closed"] = "（本文なし）"
+    return {k: v for k, v in r.items() if v not in (None, "", [])} | {"title": r.get("title") or ""}
 
 
 EXTRACTORS = {"hrmos": ex_hrmos, "lever": ex_lever, "greenhouse": ex_greenhouse,
@@ -602,43 +847,90 @@ def guess_kind(url: str) -> str:
     return "generic"
 
 
+def read_snap(snapdir: str, path: str) -> str | None:
+    fp = os.path.join(snapdir, path)
+    if not os.path.exists(fp):
+        return None
+    return gunzip_if(open(fp, "rb").read()).decode("utf-8", errors="replace")
+
+
+def as_jobs(jobs: OrderedDict) -> list[dict]:
+    return [{"id": k, **v} if isinstance(v, dict) else {"id": k, "title": v} for k, v in jobs.items()]
+
+
 def cmd_extract(a):
-    idx = [json.loads(l) for l in open(os.path.join(a.snapdir, "fetched.jsonl"))]
-    n = 0
+    fidx = os.path.join(a.snapdir, "fetched.jsonl")
+    if not os.path.exists(fidx):
+        sys.exit(f"{fidx} が無い。extract は fetch / live の置き場（保存の一覧 fetched.jsonl と本文）を読む。"
+                 "自分で集めた HTML なら、URL と時刻の一覧を fetch に渡して取り直すか、fetched.jsonl を"
+                 ' {"timestamp","original","source","ok":true,"path"} の行で書く')
+    idx = [json.loads(l) for l in open(fidx) if l.strip()]
+    n = dropped = missing = 0
+    seen, recs = set(), []
     with open(a.out, "w") as f:
         for d in idx:
             if not d.get("ok") or (a.match and not re.search(a.match, d["original"])):
                 continue
-            s = open(os.path.join(a.snapdir, d["path"]), encoding="utf-8", errors="replace").read()
+            s = read_snap(a.snapdir, d.get("path") or "")
+            if s is None:
+                missing += 1
+                print(f"  WARN: 本文のファイルが無い: {d.get('path')}", file=sys.stderr)
+                continue
             kind = a.kind if a.kind != "auto" else guess_kind(d["original"])
             board = re.sub(r"^https?://", "", d["original"]).split("?")[0].rstrip("/")
             q = d["original"].split("?", 1)[1] if "?" in d["original"] else ""
-            if q and not is_detail(d["original"]) and re.search(r"(category|tag|type|role|occupation|dept)", q, re.I):
-                board += "?" + q  # 分類で絞った一覧は別の置き場にする（混ぜると求人が大量に消えたように見える）
+            jid = ""
             if is_detail(d["original"]):
                 # 個別の求人ページ。一覧ではないので timeline では「その時点で生きていた」証拠として扱う
-                jid = board.rsplit("/", 1)[-1]
-                rec = dict(timestamp=d["timestamp"], board=board.rsplit("/", 1)[0], source=d["source"],
-                           kind="detail", stated_count=None, path=d["path"],
-                           jobs=[{"id": jid, "title": detail_title(s)}])
+                board, jid = detail_key(board)
+                info = detail_info(s, d["original"], kind, a.empty_as_closed)
+                if a.no_body:
+                    info.pop("body", None)
+                rec = dict(timestamp=d["timestamp"], board=canon_board(board), source=d["source"],
+                           kind="detail", stated_count=None, path=d["path"], jobs=[{"id": jid, **info}])
+                label = f"detail{'（終了）' if info.get('closed') else ''}"
+                msg = f"{info['title'][:40]} {info.get('posted') or ''}"
+            else:
+                if q and re.search(r"(category|tag|type|role|occupation|dept)", q, re.I):
+                    board += "?" + q  # 分類で絞った一覧は別の置き場にする（混ぜると求人が大量に消えたように見える）
+                if "api.lever.co" in d["original"]:
+                    jobs, stated = ex_lever_api(s)
+                    kind = "lever"
+                else:
+                    jobs, stated = EXTRACTORS[kind](s)
+                if not jobs and kind == "generic":
+                    routes = ex_routes(s)
+                    if routes:
+                        # ページ一覧はサイトのどのページにも同じものが入っているので、サイト単位の1本の時系列にまとめる
+                        jobs, kind = routes, "routes"
+                        board = board.split("/", 1)[0] + "（サイトのページ一覧）"
+                jl = as_jobs(jobs)
+                if a.no_body:
+                    for j in jl:
+                        j.pop("body", None)
+                rec = dict(timestamp=d["timestamp"], board=canon_board(board), source=d["source"], kind=kind,
+                           stated_count=stated, path=d["path"], jobs=jl)
+                label, msg = kind, f"stated={stated} parsed={len(jobs)}"
+            sha = d.get("sha256") or hashlib.sha256(s.encode()).hexdigest()
+            keys = [(rec["board"], jid, d["timestamp"][:8], "sha", sha),
+                    (rec["board"], jid, d["timestamp"][:8], "jobs", json.dumps(rec["jobs"], sort_keys=True, ensure_ascii=False))]
+            recs.append((rec, keys, f"{d['timestamp'][:8]} {label:10} {rec['board'][:60]:60} {msg}"))
+        # 同じ置き場・同じ日に同じ中身（本文のハッシュか、抜いた求人がまったく同じ）なら1つだけ残す。
+        # 残すのはその中で最も遅い時点（timeline は同じ日の最後の時点を使うので、結果が変わらない）
+        keep = set()
+        for i in sorted(range(len(recs)), key=lambda i: (recs[i][0]["timestamp"], i), reverse=True):
+            if not a.keep_dupes and any(k in seen for k in recs[i][1]):
+                dropped += 1
+                continue
+            seen.update(recs[i][1])
+            keep.add(i)
+        for i, (rec, _, line) in enumerate(recs):
+            if i in keep:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 n += 1
-                print(f"{d['timestamp'][:8]} detail     {board[:60]:60} {rec['jobs'][0]['title'][:40]}")
-                continue
-            jobs, stated = EXTRACTORS[kind](s)
-            if not jobs and kind == "generic":
-                routes = ex_routes(s)
-                if routes:
-                    # ページ一覧はサイトのどのページにも同じものが入っているので、サイト単位の1本の時系列にまとめる
-                    jobs, kind = routes, "routes"
-                    board = board.split("/", 1)[0] + "（サイトのページ一覧）"
-            rec = dict(timestamp=d["timestamp"], board=board, source=d["source"], kind=kind,
-                       stated_count=stated, path=d["path"],
-                       jobs=[{"id": k, "title": v} for k, v in jobs.items()])
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            n += 1
-            print(f"{d['timestamp'][:8]} {kind:10} {board[:60]:60} stated={stated} parsed={len(jobs)}")
-    print(f"extract: {n} snapshots → {a.out}")
+                print(line)
+    print(f"extract: {n} snapshots → {a.out}" + (f"（同じ日・同じ中身の重複 {dropped} 件を落とした）" if dropped else "")
+          + (f"（本文のファイルが無い {missing} 件）" if missing else ""))
 
 
 # ---------------------------------------------------------------- timeline
@@ -648,7 +940,9 @@ CAVEATS = """> **読み方の注意**
 > - 公開求人は社員で採りたい席に偏る。業務委託・派遣の席は出にくいので、公開求人の構成から組織全体の構成は推せない。
 > - 公開求人が長く出ないことは、補充をやめたシグナルになりうる。0件の時点は、ページの作りの変化（別サービスへの移転）でないか確かめる。
 > - Wayback には Common Crawl 由来の保存が混ざる（時刻が秒まで同じ）。同じ時点を独立の2本と数えない。
-> - 個別ページの URL は使い回されることがある（閉じた求人の URL に別の求人が載る）。個別ページは見出しで同定する。
+> - 個別ページの URL は使い回されることがある（閉じた求人の URL に別の求人が載る。HRMOS で実例あり）。個別ページは見出しか、求人データの識別子（`--key ident`）で同定する。
+> - 掲載日（datePosted）は会社が求人に付けた日付で、作り直し・再公開で新しくなることがある。HERP の新形式（/careers/companies/）は日本時間を UTC と表示しているとみられ、旧形式（/v1/）より9時間遅い（※を付けた）。
+> - HERP の旧形式（/v1/<slug>）と新形式（/careers/companies/<slug>/jobs）の一覧は同じ求人 ID を使うので、1つの置き場（herp.careers/<slug>）にまとめている。
 """
 
 
@@ -658,19 +952,48 @@ def d8(ts: str) -> str:
 
 def norm_title(t: str) -> str:
     # 全角・半角の揺れ（括弧・英数字・スラッシュ・空白）を畳んでから比べる
-    t = unicodedata.normalize("NFKC", t.replace("\x00", ""))
+    t = unicodedata.normalize("NFKC", (t or "").replace("\x00", ""))
     return re.sub(r"\s+", "", t).lower()
 
 
+def ts_num(ts: str) -> float:
+    try:
+        return time.mktime(time.strptime((ts + "00000000000000")[:14], "%Y%m%d%H%M%S"))
+    except ValueError:
+        return 0.0
+
+
 def cmd_timeline(a):
-    snaps = [json.loads(l) for l in open(a.jobs)]
+    snaps = [json.loads(l) for l in open(a.jobs) if l.strip()]
     byboard, details = defaultdict(list), defaultdict(list)
     for s in snaps:
+        s["board"] = canon_board(s["board"])  # 古い jobs.jsonl も HERP の新旧をまとめる
         if s["kind"] == "detail":
             details[s["board"]].append(s)
         else:
             byboard[s["board"]].append(s)
+    # 個別ページの求人データの識別子。一覧の求人には、同じ置き場・同じ ID の個別ページの最も近い時点の識別子を借りる
+    idents = defaultdict(list)
+    for board, ss in details.items():
+        for s in ss:
+            j = s["jobs"][0]
+            if j.get("ident") and not j.get("closed"):
+                idents[(board, j["id"])].append((ts_num(s["timestamp"]), j["ident"]))
+
+    def key_of(board, ts, j):
+        if a.key == "id":
+            return j["id"]
+        if a.key == "title":
+            return norm_title(j["title"])
+        if j.get("ident"):
+            return j["ident"]
+        c = idents.get((board, j["id"]))
+        if c:
+            t = ts_num(ts)
+            return min(c, key=lambda x: abs(x[0] - t))[1]
+        return j["id"]
     L = ["# 求人の時系列（jobtrail）", "", CAVEATS]
+    keyname = {"id": "ID", "title": "職名", "ident": "求人データの識別子（無ければ ID）"}[a.key]
     for board, ss in byboard.items():
         ss.sort(key=lambda s: s["timestamp"])
         # 同日の重複時点は1つに畳む（後のものを残す）
@@ -686,12 +1009,11 @@ def cmd_timeline(a):
         prev, first, last, title, n = None, {}, {}, {}, defaultdict(int)
         idsof, titles = defaultdict(set), defaultdict(list)
         for s in ss:
-            if a.key == "id":
-                ids = OrderedDict((j["id"], j["title"]) for j in s["jobs"])
-            else:  # 職名で突き合わせる（ID の振り直しに強い。同じ職名の複数枠は1つに畳まれる）
-                ids = OrderedDict((norm_title(j["title"]), j["title"]) for j in s["jobs"])
+            ids = OrderedDict()
             for j in s["jobs"]:
-                idsof[j["id"] if a.key == "id" else norm_title(j["title"])].add(j["id"])
+                k = key_of(board, s["timestamp"], j)
+                ids.setdefault(k, j["title"])
+                idsof[k].add(j["id"])
             for k, t in ids.items():
                 first.setdefault(k, s["timestamp"])
                 last[k] = s["timestamp"]
@@ -706,27 +1028,47 @@ def cmd_timeline(a):
             L.append(f"| {d8(s['timestamp'])} | {src} | {sc} | {len(ids)} | "
                      f"{'<br>'.join(new) if prev is not None else '（最初の時点）'} | {'<br>'.join(gone)} |")
             prev = ids
-        L += ["", f"職種ごと（{len(first)} 件、初出順。突き合わせは {'ID' if a.key == 'id' else '職名'}）", "",
+        L += ["", f"職種ごと（{len(first)} 件、初出順。突き合わせは {keyname}）", "",
               "| ID | 職名 | 初出 | 最終確認 | 時点数 |", "|---|---|---|---|---|"]
         for k in sorted(first, key=lambda k: (first[k], k)):
             shown = " → ".join(titles[k]) if len(titles[k]) > 1 else title[k]  # 同じ ID のまま改名された職は経過を出す
-            L.append(f"| {', '.join(sorted(idsof[k]))} | {shown} | {d8(first[k])} | {d8(last[k])} | {n[k]} |")
+            ids = ", ".join(sorted(idsof[k]))
+            if a.key == "ident" and k not in idsof[k]:
+                ids = f"{k}（URL: {ids}）"
+            L.append(f"| {ids} | {shown} | {d8(first[k])} | {d8(last[k])} | {n[k]} |")
         multi = [k for k in first if len(idsof[k]) > 1]
-        if a.key != "id" and multi:
+        if a.key == "title" and multi:
             L += ["", f"> 同じ職名が別の ID で出た職種が {len(multi)} 件ある。ID の振り直しか、同じ職の再掲（一度閉じて再募集）。"
                   "ID で突き合わせると「消えて新規」に見えるので、職名で突き合わせている。"]
+        if a.key == "ident" and multi:
+            L += ["", f"> 同じ識別子の求人が別の URL で出たものが {len(multi)} 件ある（URL の付け替え）。"]
         L.append("")
     if details:
         L += ["## 個別の求人ページの保存（一覧が無い時点の補い）", "",
-              "一覧の保存が無い時期でも、個別ページが保存されていればその時点で掲載中だったと言える。", "",
-              "| 置き場 | ID | 職名（ページの見出し） | 保存された時点 |", "|---|---|---|---|"]
+              "一覧の保存が無い時期でも、個別ページが保存されていればその時点で掲載中だったと言える。"
+              "「終了の表示」の時点は、ページは残っていたが募集終了と出ていた（掲載中の証拠にしない）。", "",
+              "| 置き場 | ID | 識別子 | 職名（ページの見出し） | 掲載日（datePosted） | 保存された時点 | 終了の表示 |",
+              "|---|---|---|---|---|---|---|"]
+        tz_note = False
         for board, ss in details.items():
-            g = defaultdict(list)
-            for s in ss:
+            g = OrderedDict()
+            for s in sorted(ss, key=lambda s: s["timestamp"]):
                 j = s["jobs"][0]
-                g[(j["id"], j["title"])].append(d8(s["timestamp"]))
-            for (jid, t), ts in sorted(g.items(), key=lambda kv: min(kv[1])):
-                L.append(f"| {board} | {jid} | {t} | {', '.join(sorted(set(ts)))} |")
+                e = g.setdefault((j["id"], j["title"]), {"live": set(), "closed": set(), "ident": set(), "posted": []})
+                e["closed" if j.get("closed") else "live"].add(d8(s["timestamp"]))
+                if j.get("ident"):
+                    e["ident"].add(j["ident"])
+                if j.get("posted"):
+                    p = j["posted"] + ("※" if j.get("posted_note") else "")
+                    tz_note |= bool(j.get("posted_note"))
+                    if p not in e["posted"]:
+                        e["posted"].append(p)
+            for (jid, t), e in sorted(g.items(), key=lambda kv: min(kv[1]["live"] | kv[1]["closed"])):
+                L.append(f"| {board} | {jid} | {', '.join(sorted(e['ident']))} | {t} | {'<br>'.join(e['posted'])} | "
+                         f"{', '.join(sorted(e['live']))} | {', '.join(sorted(e['closed']))} |")
+        if tz_note:
+            L += ["", "> ※ HERP の新形式のページの datePosted。日本時間を UTC と表示しているとみられる（旧形式より9時間遅い）。"
+                  "そのまま載せている。"]
         L.append("")
     out = "\n".join(L)
     if a.out:
@@ -843,7 +1185,7 @@ def selftest():
     j, c = ex_hrmos(h)
     assert c == 2 and list(j.values()) == ["制御ソフトウェアエンジニア", "光学エンジニア"], (j, c)
     lv = '<div class="posting" data-qa-posting-id="abc"><a><h5 data-qa="posting-name">Field Service</h5></a></div>'
-    assert ex_lever(lv)[0] == {"abc": "Field Service"}
+    assert ex_lever(lv)[0]["abc"]["title"] == "Field Service"
     gh = '<div class="opening"><a href="/x/jobs/123">Optics Engineer</a></div>'
     assert ex_greenhouse(gh)[0] == {"123": "Optics Engineer"}
     caps = [{"original": "u", "timestamp": "1", "digest": "a"}, {"original": "u", "timestamp": "2", "digest": "a"},
@@ -880,8 +1222,107 @@ def selftest():
           '<a href="https://herp.careers/v1/x/z0Z9uiXu6nnh">制御エンジニア</a>')
     assert ex_herp(hp)[0] == {"H97zx23iu7hN": "106_電気電子エンジニア", "z0Z9uiXu6nnh": "制御エンジニア"}
     assert GENERIC_LINK.match("この職種にエントリーする")
+    selftest_detail()
     selftest_net()
     print("selftest ok")
+
+
+def selftest_detail():
+    """HRMOS の英数字 ID・求人データ（JSON-LD）・HERP の新旧・Lever・Talentio の本文・終了の表示・extract の重複。"""
+    import tempfile
+    from types import SimpleNamespace as NS
+    # HRMOS は URL に会社が付けた英数字を使える。数字の URL と混ざる
+    h = ('<p>全 2 件</p><li><a href="https://hrmos.co/pages/fv/jobs/FV-404-SW"><h2>ソフトウェアエンジニア</h2></a></li>'
+         '<li><a href="https://hrmos.co/pages/fv/jobs/3264974"><h2>旧ソフトウェア</h2></a></li>')
+    assert ex_hrmos(h) == (OrderedDict([("FV-404-SW", "ソフトウェアエンジニア"), ("3264974", "旧ソフトウェア")]), 2)
+    assert is_detail("https://hrmos.co/pages/fv/jobs/FV-404-SW")
+    assert detail_key("hrmos.co/pages/fv/jobs/FV-404-SW") == ("hrmos.co/pages/fv/jobs", "FV-404-SW")
+    assert detail_key("jobs.lever.co/m/2e942834-6b11-455c-881b-31a4d25ea7e2/apply")[1] == "2e942834-6b11-455c-881b-31a4d25ea7e2"
+    ld = ('<script type="application/ld+json">{"@type":"JobPosting","title":"ソフトウェアエンジニア",'
+          '"datePosted":"2024-02-07T04:54:26.000Z","identifier":{"@type":"PropertyValue","value":"1996089786131701760"},'
+          '"description":"\\u003ch2\\u003e業務\\u003c/h2\\u003e\\u003cul\\u003e\\u003cli\\u003e制御\\u003c/li\\u003e\\u003c/ul\\u003e"}</script>')
+    i = detail_info(ld, "https://hrmos.co/pages/fv/jobs/FV-404-SW", "hrmos")
+    assert i["ident"] == "1996089786131701760" and i["posted"].startswith("2024-02-07") and i["body"] == "■業務\n・制御", i
+    # HERP: 新旧の一覧は同じ置き場。新形式の datePosted には注記
+    assert canon_board("herp.careers/v1/atom") == canon_board("herp.careers/careers/companies/atom/jobs") == "herp.careers/atom"
+    assert canon_board("herp.careers/v1/atom/requisition-groups/3ababec8") != "herp.careers/atom"
+    assert canon_board("api.lever.co/v0/postings/mujininc") == "jobs.lever.co/mujininc"
+    assert "posted_note" in detail_info(ld, "https://herp.careers/careers/companies/atom/jobs/4gpKG22KdZlR", "herp")
+    assert "posted_note" not in detail_info(ld, "https://herp.careers/v1/atom/4gpKG22KdZlR", "herp")
+    # Lever: 一覧の部門・チーム・勤務地・勤務形態・雇用形態、API の本文・作成日時・給与幅、個別ページの本文
+    lv = ('<div class="large-category-header">1 - Software</div><div class="posting-category-title large-category-label">CV Team</div>'
+          '<div class="posting" data-qa-posting-id="a1"><a><h5 data-qa="posting-name">CV Engineer</h5><div class="posting-categories">'
+          '<span class="display-inline-block small-category-label workplaceTypes">On-site — </span>'
+          '<span class="sort-by-commitment posting-category small-category-label commitment">Full-Time</span>'
+          '<span class="sort-by-location posting-category small-category-label location">Tokyo</span></div></a></div>')
+    assert ex_lever(lv)[0]["a1"] == {"title": "CV Engineer", "department": "1 - Software", "team": "CV Team",
+                                     "location": "Tokyo", "workplaceType": "On-site", "commitment": "Full-Time"}, ex_lever(lv)
+    api = json.dumps([{"id": "a1", "text": "CV Engineer", "categories": {"team": "CV Team", "location": "Tokyo"},
+                       "workplaceType": "onsite", "createdAt": 1790660219023, "salaryRange": {"min": 8, "max": 15},
+                       "descriptionBody": "<div>概要</div>", "lists": [{"text": "要件", "content": "<li>C++</li>"}]}])
+    j = ex_lever_api(api)[0]["a1"]
+    assert j["created"] == "2026-09-29T05:36:59Z" and j["salaryRange"]["max"] == 15 and j["body"] == "概要\n■要件\n・C++", j
+    ldt = ('<div class="posting-headline"><h2>Robotics Engineer</h2><div class="posting-categories">'
+           '<div class="sort-by-time posting-category location">Tokyo</div>'
+           '<div class="sort-by-commitment posting-category commitment">Full-Time /</div></div></div>'
+           '<div class="posting-header"></div><div class="section-wrapper page-full-width"><div>Mujin creates</div>'
+           '<h3>Requirements</h3><ul><li>C++</li></ul></div><div class="last-section-apply">Apply</div>')
+    i = detail_info(ldt, "https://jobs.lever.co/m/2e942834-6b11-455c-881b-31a4d25ea7e2", "lever")
+    assert i["title"] == "Robotics Engineer" and i["commitment"] == "Full-Time" and "■Requirements\n・C++" in i["body"], i
+    # Talentio: 個別ページの本文は data-react-props の recruitmentOpenPage
+    tp = {"recruitmentOpenPage": {"name": "制御エンジニア", "requisition": {"name": "D03_003_制御"},
+                                  "requisitionDetails": [{"name": "職務内容", "value": "装置の制御"}],
+                                  "jobDescriptionDetails": [{"name": "給与", "value": "600万円〜", "selected": True},
+                                                            {"name": "非表示", "value": "x", "selected": False}]}}
+    th = '<div data-react-props="' + html.escape(json.dumps(tp, ensure_ascii=False)) + '"></div>'
+    i = detail_info(th, "https://open.talentio.com/r/1/c/x/pages/128840", "talentio")
+    assert i["title"] == "制御エンジニア" and i["ident"] == "D03_003" and i["body"] == "■職務内容\n装置の制御\n\n■給与\n600万円〜", i
+    # 終了の表示（見出し・ボタンの文字全体）。本文の中の「募集終了」には当たらない
+    assert closed_marker('<a class="sg-button l disabled">募集終了</a>') == "募集終了"
+    assert closed_marker("<title>募集終了しています</title>") and closed_marker("<h2>This job is no longer available</h2>")
+    assert closed_marker("<div>お探しの求人が見つかりませんでした</div>")
+    assert closed_marker("<p>定員に達し次第、募集終了とします</p>") is None
+    assert closed_marker('<script>{"children":"ページが見つかりません"}</script>') is None
+    assert detail_info("<h1>x</h1>", "https://x.com/careers/a/b", "generic", empty_as_closed=True)["closed"] == "（本文なし）"
+    with tempfile.TemporaryDirectory() as d:
+        # fetched.jsonl が無いと、分かる言葉で止まる
+        try:
+            cmd_extract(NS(snapdir=d, out=os.path.join(d, "j.jsonl"), kind="auto", match=None, keep_dupes=False,
+                           empty_as_closed=False, no_body=False))
+            raise AssertionError("no SystemExit")
+        except SystemExit as e:
+            assert "fetched.jsonl が無い" in str(e)
+        # 同じ日・同じ中身の保存（mujininc と mujininc/）は1つにする
+        page = lv * 3
+        open(os.path.join(d, "p.html"), "w").write(page)
+        with open(os.path.join(d, "fetched.jsonl"), "w") as f:
+            for ts, u in (("20260911083449", "https://jobs.lever.co/m/"), ("20260911083450", "https://jobs.lever.co/m"),
+                          ("20261001000000", "https://jobs.lever.co/m")):
+                f.write(json.dumps(dict(timestamp=ts, original=u, source="wayback", ok=True, path="p.html")) + "\n")
+        import contextlib
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmd_extract(NS(snapdir=d, out=os.path.join(d, "j.jsonl"), kind="auto", match=None, keep_dupes=False,
+                           empty_as_closed=False, no_body=False))
+        assert [json.loads(l)["timestamp"] for l in open(os.path.join(d, "j.jsonl"))] == ["20260911083450", "20261001000000"]
+        # timeline: HERP の新旧の一覧を1つにまとめ、--key ident は個別ページの識別子で URL の使い回しを見分ける
+        recs = [dict(timestamp="20260810000000", board="herp.careers/careers/companies/a/jobs", source="wayback", kind="herp",
+                     jobs=[{"id": "AbCdEfGh1234", "title": "制御"}]),
+                dict(timestamp="20261207000000", board="herp.careers/v1/a", source="live", kind="herp",
+                     jobs=[{"id": "AbCdEfGh1234", "title": "制御"}]),
+                dict(timestamp="20240101000000", board="hrmos.co/pages/x/jobs", source="wayback", kind="hrmos",
+                     jobs=[{"id": "3176150", "title": "営業"}]),
+                dict(timestamp="20260101000000", board="hrmos.co/pages/x/jobs", source="wayback", kind="hrmos",
+                     jobs=[{"id": "3176150", "title": "営業"}]),
+                dict(timestamp="20240102000000", board="hrmos.co/pages/x/jobs", source="wayback", kind="detail",
+                     jobs=[{"id": "3176150", "title": "営業", "ident": "111"}]),
+                dict(timestamp="20260102000000", board="hrmos.co/pages/x/jobs", source="wayback", kind="detail",
+                     jobs=[{"id": "3176150", "title": "営業", "ident": "222", "posted": "2025-12-01"}])]
+        open(os.path.join(d, "jobs.jsonl"), "w").write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs))
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmd_timeline(NS(jobs=os.path.join(d, "jobs.jsonl"), out=os.path.join(d, "t.md"), key="ident"))
+        t = open(os.path.join(d, "t.md")).read()
+        assert t.count("## herp.careers/") == 1 and "## herp.careers/a" in t
+        assert "| 111（URL: 3176150） |" in t and "| 222（URL: 3176150） |" in t and "2025-12-01" in t, t
 
 
 def selftest_net():
