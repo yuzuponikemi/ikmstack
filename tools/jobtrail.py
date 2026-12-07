@@ -261,7 +261,34 @@ def dedupe(caps: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- discover
+def url_norm(u: str) -> str:
+    """比べるための URL の形（scheme・www.・既定のポートを落とし、小文字に）。"""
+    u = re.sub(r"^[a-z][a-z0-9+.-]*://", "", u.strip().lower())
+    u = re.sub(r"^www\.", "", u)
+    return re.sub(r"^([^/]+):(?:80|443)(?=/|$)", r"\1", u)
+
+
+def under(original: str, target: str) -> bool:
+    """original が target そのものか、その下（/・?・# で区切られた先）か。
+    前方一致の照会は区切りを見ないので、jizai が別会社の jizaie に、career が careers に当たる。"""
+    o, t = url_norm(original), url_norm(target).rstrip("/")
+    return o.startswith(t) and o[len(t):len(t) + 1] in ("", "/", "?", "#")
+
+
+def plan_queries(targets: list[str]) -> tuple[list[str], dict]:
+    """前方一致が重なる対象（career と careers、slug と slug-jp など）は、短い方の1回の照会でまとめて引く。
+    戻り値は（照会する URL の並び, 対象→照会）。"""
+    uniq = list(OrderedDict.fromkeys(url_norm(t).rstrip("/") for t in targets))
+    qs = []
+    for t in sorted(uniq, key=len):
+        if not any(t.startswith(q) for q in qs):
+            qs.append(t)
+    qs.sort(key=uniq.index)
+    return qs, {t: next(q for q in qs if t.startswith(q)) for t in uniq}
+
+
 def cmd_discover(a):
+    only = {k.strip() for k in (a.only or "").split(",") if k.strip()}
     targets = []
     for s in a.slug or []:
         for kind, pat in ATS_PATTERNS:
@@ -269,20 +296,47 @@ def cmd_discover(a):
     for dom in a.domain or []:
         for p in SITE_PATHS:
             targets.append(("site", f"{dom}/{p}"))
-    print("| 種類 | URL（前方一致） | 保存数(200) | 個別URL数 | 初回 | 最終 |")
-    print("|---|---|---|---|---|---|")
-    for kind, t in targets:
-        caps = wayback_captures(t, prefix=True)
+    if only:
+        targets = [(k, t) for k, t in targets if k in only]
+    targets = list(OrderedDict(((k, url_norm(t).rstrip("/")), None) for k, t in targets))
+    qs, cover = plan_queries([t for _, t in targets])
+    if a.max_queries and len(qs) > a.max_queries:
+        print(f"照会 {len(qs)} 件のうち先頭 {a.max_queries} 件だけ引く（--max-queries）。残りは「未照会」。"
+              "--only hrmos,herp のように種類を絞るか、--max-queries 0 で全部", file=sys.stderr)
+    else:
+        print(f"照会 {len(qs)} 件（対象 {len(targets)} 件。前方一致が重なる型は1回にまとめた）", file=sys.stderr)
+    res = {}
+    for i, q in enumerate(qs):
+        if a.max_queries and i >= a.max_queries:
+            res[q] = "skip"
+            continue
+        res[q] = wayback_captures(q, prefix=True)
         time.sleep(a.sleep)
+    print("| 種類 | URL（前方一致・区切りつき） | 保存数(200) | 個別URL数 | 初回 | 最終 | 区切りの外（別の綴り） |")
+    print("|---|---|---|---|---|---|---|")
+    for kind, t in targets:
+        q = cover[t]
+        caps = res[q]
+        if caps == "skip":
+            print(f"| {kind} | {t} | 未照会 | | | | |", flush=True)
+            continue
         if caps is None:
-            print(f"| {kind} | {t} | 取得失敗（再実行） | | | |", flush=True)
+            print(f"| {kind} | {t} | 取得失敗（再実行） | | | | |", flush=True)
             continue
-        if not caps:
-            print(f"| {kind} | {t} | 0 | 0 | | |", flush=True)
+        mine = [c for c in caps if under(c["original"], t)]
+        outside = ""
+        if t == q:  # 照会した前方一致のうち、どの対象にも区切りで合わない保存（別会社の綴りなど）
+            ts_ = [u for u, qq in cover.items() if qq == q]
+            rest = [c for c in caps if not any(under(c["original"], u) for u in ts_)]
+            if rest:
+                ex = sorted({re.split(r"[/?#]", url_norm(c["original"])[len(q):] or "-", maxsplit=1)[0] for c in rest})[:3]
+                outside = f"{len(rest)}（例 {', '.join(q + e for e in ex)}）"
+        if not mine:
+            print(f"| {kind} | {t} | 0 | 0 | | | {outside} |", flush=True)
             continue
-        urls = {c["original"].split("?")[0].rstrip("/") for c in caps}
-        ts = sorted(c["timestamp"] for c in caps)
-        print(f"| {kind} | {t} | {len(caps)} | {len(urls)} | {ts[0][:8]} | {ts[-1][:8]} |", flush=True)
+        urls = {c["original"].split("?")[0].rstrip("/") for c in mine}
+        ts = sorted(c["timestamp"] for c in mine)
+        print(f"| {kind} | {t} | {len(mine)} | {len(urls)} | {ts[0][:8]} | {ts[-1][:8]} | {outside} |", flush=True)
 
 
 # ---------------------------------------------------------------- captures
@@ -1273,6 +1327,12 @@ def selftest():
     assert STUDIO_PUB.search(pub).groups() == ("BmqMKmMzWX", "Xqz7pJkpaD")
     assert studio_index_routes({"pages": [{"id": "/", "uuid": "a"}, {"id": "recruit/ml", "uuid": "b"}, {"id": "about", "uuid": "c"}]},
                                r"^recruit/") == [("recruit/ml", "b")]
+    # discover: 前方一致に区切りを付ける（jizai は jizaie に当てない）。career と careers は1回の照会にまとめる
+    assert under("https://herp.careers/v1/jizai/AbC", "herp.careers/v1/jizai") and under("http://herp.careers:443/v1/jizai", "herp.careers/v1/jizai")
+    assert not under("https://herp.careers/v1/jizaie/AbC", "herp.careers/v1/jizai")
+    assert not under("https://www.x.com/careers/a", "x.com/career") and under("https://www.x.com/careers?a=1", "x.com/careers")
+    qs, cov = plan_queries(["x.com/career", "x.com/careers", "x.com/en/career", "x.com/en/careers", "x.com/recruit"])
+    assert qs == ["x.com/career", "x.com/en/career", "x.com/recruit"] and cov["x.com/careers"] == "x.com/career", (qs, cov)
     selftest_detail()
     selftest_net()
     print("selftest ok")
@@ -1444,8 +1504,12 @@ def main():
         pass
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
-    s = sp.add_parser("discover"); s.add_argument("--slug", action="append"); s.add_argument("--domain", action="append")
-    s.add_argument("--sleep", type=float, default=6); s.set_defaults(f=cmd_discover); add_net(s)
+    s = sp.add_parser("discover", help="採用管理サービスと自社サイトの採用パスに保存版があるかを当てる")
+    s.add_argument("--slug", action="append", help="会社の綴り（何度でも）"); s.add_argument("--domain", action="append")
+    s.add_argument("--only", help="当たる種類を絞る（例 hrmos,herp,lever,site）。種類は ATS_PATTERNS の名前と site")
+    s.add_argument("--max-queries", type=int, default=30,
+                   help="CDX の照会の上限（既定 30、0 で無制限）。前方一致が重なる型は1回にまとめるので、対象の数より少ない")
+    s.add_argument("--sleep", type=float, default=6); s.set_defaults(f=cmd_discover); add_net(s, tries=2)
     s = sp.add_parser("captures"); s.add_argument("url"); s.add_argument("--prefix", action="store_true")
     s.add_argument("--source", choices=["wayback", "cc", "both"], default="wayback")
     s.add_argument("--cc-latest", type=int, default=12, help="Common Crawl の新しい順の索引を何個引くか")
