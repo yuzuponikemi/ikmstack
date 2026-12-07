@@ -1080,7 +1080,9 @@ def cmd_timeline(a):
 
 # ---------------------------------------------------------------- studio
 STUDIO_PUB = re.compile(r"storage\.googleapis\.com/studio-publish/projects/([A-Za-z0-9]+)/([A-Za-z0-9]+)/")
-STUDIO_ROUTE = re.compile(r'"((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+)",\{"x":\d+,"y":\d+\},(?:\d+,)?(?:"page",)?"([0-9a-f-]{36})"')
+# ページの経路と UUID の並び。古い型は間に座標 {"x":..,"y":..} を挟み、新しい Nuxt のデータは経路の直後に UUID が来る
+STUDIO_ROUTE = re.compile(r'"((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+)",(?:\{"x":\d+,"y":\d+\},)?(?:\d+,)?(?:"page",)?'
+                          r'"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"')
 CSS_TOKEN = re.compile(r"^(?:[-\d.]+(?:px|%|em|rem|vw|vh|deg|s|fr)?|#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|"
                        r"(?:rgba?|translate|var|calc|hsla?)\(\)|solid|dashed|dotted|inset|none|auto|"
                        r"left|right|top|bottom|center)$")
@@ -1110,34 +1112,76 @@ def studio_texts(o, out: list) -> list:
     return out
 
 
-def cmd_studio(a):
-    idx = [json.loads(l) for l in open(os.path.join(a.snapdir, "fetched.jsonl"))]
-    pubs = OrderedDict()  # (project, publish) -> {"ts": [...], "routes": {route: uuid}}
-    for d in idx:
+def unescape_slash(s: str) -> str:
+    """2026-04 ごろからの STUDIO の保存は、URL や経路の / を \\u002F と書く。"""
+    return s.replace("\\u002F", "/").replace("\\/", "/")
+
+
+def studio_pubs(snapdir: str, match: str) -> OrderedDict:
+    """保存版の HTML から、参照している公開版（project, publish）ごとに、時点と経路→UUID を集める。"""
+    fidx = os.path.join(snapdir, "fetched.jsonl")
+    if not os.path.exists(fidx):
+        sys.exit(f"{fidx} が無い（fetch / live の置き場を渡す）")
+    pubs = OrderedDict()  # (project, publish) -> {"ts": set, "routes": {route: (uuid, from)}}
+    for d in (json.loads(l) for l in open(fidx) if l.strip()):
         if not d.get("ok"):
             continue
-        s = open(os.path.join(a.snapdir, d["path"]), encoding="utf-8", errors="replace").read()
+        s = read_snap(snapdir, d.get("path") or "")
+        if s is None:
+            continue
+        s = unescape_slash(s)
         m = STUDIO_PUB.search(s)
         if not m:
             continue
         e = pubs.setdefault(m.groups(), {"ts": set(), "routes": OrderedDict()})
         e["ts"].add(d["timestamp"])
         for route, uuid in STUDIO_ROUTE.findall(s):
-            if re.search(a.match, route):
-                e["routes"].setdefault(route, uuid)
+            if re.search(match, route):
+                e["routes"].setdefault(route, (uuid, "html"))
+    return pubs
+
+
+def studio_index_routes(index: dict, match: str) -> list[tuple[str, str]]:
+    """公開版の index.json の pages（id=経路、uuid）から、match に合うページ。"""
+    out = []
+    for pg in index.get("pages") or []:
+        r, u = (pg.get("id") or "").strip("/"), pg.get("uuid")
+        if u and r and re.search(match, r):
+            out.append((r, u))
+    return out
+
+
+def cmd_studio(a):
+    pubs = studio_pubs(a.snapdir, a.match)
     if not pubs:
         sys.exit("STUDIO の公開版を参照する保存版が無い（STUDIO 製のサイトではない）")
     os.makedirs(a.out, exist_ok=True)
+    if not a.no_index:
+        # 公開版のフォルダの index.json に全ページの経路と UUID がある。保存版の HTML から拾えない型でもここから取れる
+        os.makedirs(os.path.join(a.out, "index"), exist_ok=True)
+        for (proj, pub), e in pubs.items():
+            code, body = http_get(f"https://storage.googleapis.com/studio-publish/projects/{proj}/{pub}/index.json")
+            n0 = len(e["routes"])
+            if code == 200:
+                try:
+                    for r, u in studio_index_routes(json.loads(body), a.match):
+                        e["routes"].setdefault(r, (u, "index"))
+                    open(os.path.join(a.out, "index", pub + ".json"), "wb").write(body)
+                except ValueError:
+                    code = -1
+            print(f"index {code} {pub} +{len(e['routes']) - n0} pages")
+            time.sleep(a.sleep)
     L = ["# STUDIO の公開版から取り戻した求人の本文", "",
          "> 保存版の HTML が参照する公開版（publish）ごとに、ページの JSON を取った。公開版は作り直すたびに新しい ID になり、"
-         "古い公開版の JSON が残っていることがある。**本文はその公開版の時点のもの**で、参照した保存版の時点は下の表のとおり。", "",
-         "| 公開版 | 参照した保存版の時点 | ページ | 結果 | 本文（先頭） |", "|---|---|---|---|---|"]
+         "古い公開版の JSON が残っていることがある。**本文はその公開版の時点のもの**で、参照した保存版の時点は下の表のとおり。"
+         "経路の出どころは、保存版の HTML（html）か公開版の index.json（index）。", "",
+         "| 公開版 | 参照した保存版の時点 | ページ | 出どころ | 結果 | 本文（先頭） |", "|---|---|---|---|---|---|"]
     with open(os.path.join(a.out, "studio.jsonl"), "w") as f:
         for (proj, pub), e in pubs.items():
             ts = sorted(e["ts"])
-            for route, uuid in e["routes"].items():
+            for route, (uuid, src) in e["routes"].items():
                 url = f"https://storage.googleapis.com/studio-publish/projects/{proj}/{pub}/page-views/{uuid}.json"
-                code, body = http_get(url, tries=2)
+                code, body = http_get(url)
                 lines = []
                 if code == 200:
                     try:
@@ -1149,11 +1193,11 @@ def cmd_studio(a):
                     open(os.path.join(a.out, name + ".txt"), "w").write("\n".join(lines) + "\n")
                     open(os.path.join(a.out, name + ".json"), "wb").write(body)
                 f.write(json.dumps(dict(project=proj, publish=pub, snapshots=ts, route=route, uuid=uuid, url=url,
-                                        code=code, path=(name + ".txt") if lines else None,
+                                        route_from=src, code=code, path=(name + ".txt") if lines else None,
                                         head=lines[:1]), ensure_ascii=False) + "\n")
-                L.append(f"| {pub} | {d8(ts[0])}〜{d8(ts[-1])}（{len(ts)}） | {route} | {code} | "
+                L.append(f"| {pub} | {d8(ts[0])}〜{d8(ts[-1])}（{len(ts)}） | {route} | {src} | {code} | "
                          f"{' / '.join(lines[:2])[:80] if lines else ''} |")
-                print(f"{code} {pub} {route}")
+                print(f"{code} {pub} {route} ({src})")
                 time.sleep(a.sleep)
     open(os.path.join(a.out, "studio.md"), "w").write("\n".join(L) + "\n")
     print(f"studio: {sum(len(e['routes']) for e in pubs.values())} pages in {len(pubs)} publishes → {a.out}")
@@ -1222,6 +1266,13 @@ def selftest():
           '<a href="https://herp.careers/v1/x/z0Z9uiXu6nnh">制御エンジニア</a>')
     assert ex_herp(hp)[0] == {"H97zx23iu7hN": "106_電気電子エンジニア", "z0Z9uiXu6nnh": "制御エンジニア"}
     assert GENERIC_LINK.match("この職種にエントリーする")
+    # STUDIO: 座標の無い型、/ を \\u002F と書く型（2026-04 以降）、公開版の index.json
+    st3 = unescape_slash('"recruit\\u002Fproductmanager","e1592b4f-fa0a-497e-ac35-0f6ab48a0578",[99,184]')
+    assert STUDIO_ROUTE.findall(st3) == [("recruit/productmanager", "e1592b4f-fa0a-497e-ac35-0f6ab48a0578")]
+    pub = unescape_slash('"https:\\u002F\\u002Fstorage.googleapis.com\\u002Fstudio-publish\\u002Fprojects\\u002FBmqMKmMzWX\\u002FXqz7pJkpaD\\u002F"')
+    assert STUDIO_PUB.search(pub).groups() == ("BmqMKmMzWX", "Xqz7pJkpaD")
+    assert studio_index_routes({"pages": [{"id": "/", "uuid": "a"}, {"id": "recruit/ml", "uuid": "b"}, {"id": "about", "uuid": "c"}]},
+                               r"^recruit/") == [("recruit/ml", "b")]
     selftest_detail()
     selftest_net()
     print("selftest ok")
