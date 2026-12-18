@@ -96,6 +96,20 @@ sync_owned() {
   git -C "$NB" config core.hooksPath .githooks 2>/dev/null || true
   sync_gitignore_block "$NB"
   sync_gitattributes_block "$NB"
+  # .claude/settings.json (gitignored, per machine) carries the SessionStart hook that
+  # runs tools/sync_status.py (drift from origin / never-pushed experiments / ID
+  # collisions). Generate it only when absent — never overwrite a machine's own edits.
+  if [ ! -f "$NB/.claude/settings.json" ] && [ -f "$NB/.lab-config.json" ]; then
+    local PYX
+    PYX=$(command -v python3 || command -v python || true)
+    if [ -n "$PYX" ]; then
+      (cd "$NB" && "$PYX" tools/sync_claude_settings.py >/dev/null) \
+        && echo "  generated: .claude/settings.json (SessionStart → tools/sync_status.py)"
+    fi
+  elif [ -f "$NB/.claude/settings.json" ] && ! grep -q "sync_status.py" "$NB/.claude/settings.json"; then
+    echo "  note: .claude/settings.json has no SessionStart sync check; merge the hook from"
+    echo "        $SRC/.claude/settings.json.template by hand (not overwritten automatically)."
+  fi
 }
 
 # マーカ間を本文で置換する(無ければ末尾に追記)。

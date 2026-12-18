@@ -116,13 +116,13 @@
     },
     {
       "id": "experiment-id-numbering",
-      "title": "実験IDの番号は採番済みの最大+1(テンプレをコピーする前に experiments/ を見る)",
+      "title": "実験IDの番号は手元と origin の採番済みの最大+1(テンプレをコピーする前に exp_id.py next)",
       "canonical": {
         "file": "AGENTS.md",
         "anchor": "実験 ID と 命名規約"
       },
       "key_lines": [
-        "ls -d experiments/E*"
+        "python3 tools/exp_id.py next"
       ],
       "copies": [
         {

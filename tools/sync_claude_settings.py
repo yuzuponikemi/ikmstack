@@ -16,6 +16,10 @@ def main() -> int:
     root_dir = Path.cwd()  # install モデルでは tools/ が harness への symlink。記録層の設定を読み書きする
     config_file = root_dir / ".lab-config.json"
     template_file = root_dir / ".claude" / "settings.json.template"
+    if not template_file.exists():
+        # A notebook usually has no template of its own: fall back to the harness's
+        # (tools/ is a symlink into the harness, so this file's grandparent is the harness).
+        template_file = Path(__file__).resolve().parent.parent / ".claude" / "settings.json.template"
     target_file = root_dir / ".claude" / "settings.json"
 
     # 1. Load config

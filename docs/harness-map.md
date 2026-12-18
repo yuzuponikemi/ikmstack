@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **19** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **7** / tools **24**
+スキル **19** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **26**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -103,9 +103,10 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | 2 | `python3 tools/check_report_figures.py --check` | 図リンクが再生成出力先(_generated/ 等の gitignored)を指すか検査(三大原則#1 R3)。 |
 | 3 | `python3 tools/dr/dr_gate_precommit.py` | 実験ごと opt-in の dr-audit 軽量ゲート(.dr-gate マーカのある実験だけ)。 |
 | 4 | `python3 tools/check_untraceable_numbers.py` | 実験ごと opt-in の「追跡できない数値」リンタ(.numbers-gate のある実験だけ)。 |
-| 5 | `python3 tools/policy_gate.py` | 規約の正本と写しのドリフト検査(1ルール=1正本+ピン留め)。 |
-| 6 | `python3 tools/harness_map.py --check` | ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。 |
-| 7 | `python3 tools/notebook_map.py` | ② 記録層の地図に手書きされた skill 一覧の鮮度検査。 |
+| 5 | `python3 tools/exp_id.py check --staged` |  |
+| 6 | `python3 tools/policy_gate.py` | 規約の正本と写しのドリフト検査(1ルール=1正本+ピン留め)。 |
+| 7 | `python3 tools/harness_map.py --check` | ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。 |
+| 8 | `python3 tools/notebook_map.py` | ② 記録層の地図に手書きされた skill 一覧の鮮度検査。 |
 
 <!-- gen:harness-map:gates:end -->
 
@@ -121,7 +122,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `report-meta-regen` | INDEX は手書きせず report_meta.py で再生成する | AGENTS.md | `tools/report_meta.py --check (pre-commit)` |
 | `figures-not-in-git` | 図は git に入れない(三大原則#1、R1〜R3) | docs/conventions/figures-regen.md | `tools/check_report_figures.py (pre-commit)` |
 | `report-naming-numbering` | レポート命名 <実験ID>-R### と R 番号の規律(リビング文書に R を振らない) | docs/conventions/reporting.md | —(散文。policy gate は写し同期のみ) |
-| `experiment-id-numbering` | 実験IDの番号は採番済みの最大+1(テンプレをコピーする前に experiments/ を見る) | AGENTS.md | —(散文。policy gate は写し同期のみ) |
+| `experiment-id-numbering` | 実験IDの番号は手元と origin の採番済みの最大+1(テンプレをコピーする前に exp_id.py next) | AGENTS.md | —(散文。policy gate は写し同期のみ) |
 | `frontmatter-schema` | REPORT.md / 一次記録の YAML フロントマター書式 | .claude/skills/exp-report/references/exp_report_guide.md | `tools/report_meta.py (schema errors fail --check)` |
 | `living-vs-primary` | リビング文書 vs 一次記録(1機能=1権威) | docs/conventions/reporting.md | —(散文。policy gate は写し同期のみ) |
 | `central-todo-scope` | 中央 tasks/TODO.md はマネジメント観点+リポ運営専用(実験の詳細は PLAN/REPORT が正本) | docs/conventions/reporting.md | —(散文。policy gate は写し同期のみ) |
@@ -183,6 +184,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `tools/check_untraceable_numbers.py` | check_untraceable_numbers.py -- flag empirical numbers that carry no provenance anchor. |
 | `tools/dr/`(14 scripts) | tools/dr — Deep Research 検証ツール (Phase 1 MVP) |
 | `tools/exp_artifact.py` | exp_artifact.py — 実験を「読み物 Artifact」にするための抽出と検査(依存なし) |
+| `tools/exp_id.py` | exp_id.py — experiment-ID numbering that sees origin, not just this checkout. |
 | `tools/gen_readview.py` | gen_readview.py — 読みビュー(HTML)生成の共通ステップ。 |
 | `tools/harness_map.py` | harness_map.py — docs/harness-map.md の棚卸し(生成部)を再生成/検証する。 |
 | `tools/index_html.py` | index_html.py — experiments/INDEX.html(ソート/フィルタ可能な読みビュー)生成 |
@@ -200,6 +202,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `tools/sidecar.py` | sidecar.py — 記録の書き先を文脈から解決する（3層運用のサイドカー経路）。 |
 | `tools/strip_nb_outputs.py` | Strip outputs and execution counts from Jupyter notebooks. |
 | `tools/sync_claude_settings.py` | sync_claude_settings.py — .lab-config.json の設定値から .claude/settings.json を自動生成・同期するツール |
+| `tools/sync_status.py` | sync_status.py — warn at session start when this checkout drifts from origin. |
 | `tools/synthesis_extract.py` | synthesis_extract.py — cross-experiment synthesis material extractor (依存なし) |
 | `tools/synthesis_topical.py` | synthesis_topical.py — topical proximity between experiments (依存なし) |
 

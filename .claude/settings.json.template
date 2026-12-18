@@ -3,5 +3,18 @@
     "additionalDirectories": [
       "../shared-kb"
     ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && [ -f tools/sync_status.py ] && $(command -v python3 || command -v python) tools/sync_status.py --hook; exit 0",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
   }
 }

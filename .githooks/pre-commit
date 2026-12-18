@@ -105,6 +105,24 @@ if [ "$status" -ne 0 ]; then
 fi
 add "numbers $(mark "$N_NUMGATE")"
 
+# 新しく staged された実験の番号が、origin で別の実験に使われていないか(採番の衝突)。
+# fetch はしない(最後に取得した origin を見る)。手元だけで採番して E070・E079 が
+# 衝突したのが発端。exp_id.py が無い古いハーネスではスキップ。
+if [ -f tools/exp_id.py ] && [ -d experiments ]; then
+  out=$("$PY" tools/exp_id.py check --staged 2>&1)
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "$out"
+    echo
+    echo "✗ 新しい実験の番号が origin の別の実験と衝突しています。"
+    echo "  → git fetch のあと python3 tools/exp_id.py next で空き番号を出し、改番してから再コミットしてください。"
+    exit 1
+  fi
+  add "expid ✓"
+else
+  add "expid skip"
+fi
+
 # --- ここから下はハーネス自身(① ikmstack)の検査 ------------------------------
 # 記録層(② ノート)には規約の正本が無いので、ソースが cwd にあるときだけ走らせる。
 if [ -f docs/conventions/policy-registry.json ]; then
