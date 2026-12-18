@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **19** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **26**
+スキル **20** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **26**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -158,6 +158,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | [dr-plan](../.claude/skills/dr-plan/SKILL.md) | Decompose one research topic into independently-closable sub-questions with explicit closing conditions, and w… |
 | [dr-synth](../.claude/skills/dr-synth/SKILL.md) | Turn the filled research ledgers into a reasoned report — generate the skeleton from questions/sources/claims,… |
 | [exp-artifact](../.claude/skills/exp-artifact/SKILL.md) | Publish an experiment's REPORT.md as a readable, self-contained web article (an Artifact on claude.ai) and han… |
+| [exp-blog](../.claude/skills/exp-blog/SKILL.md) | Turn a finished experiment (REPORT.md + reports/) into one public blog post on the user's site (homupe / Soryu… |
 | [exp-checkpoint](../.claude/skills/exp-checkpoint/SKILL.md) | At a milestone for an experiment, bring its uppercase living docs and INDEX up to date and write the log — in… |
 | [exp-deck](../.claude/skills/exp-deck/SKILL.md) | Generate a shareable, peer-review-ready slide deck (.pptx) from an experiment's report — restructure REPORT.md… |
 | [exp-new](../.claude/skills/exp-new/SKILL.md) | Scaffold a new experiment in this lab repo — copy experiments/_template, record involved repos' commit SHAs in… |

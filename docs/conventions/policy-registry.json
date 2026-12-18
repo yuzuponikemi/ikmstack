@@ -289,6 +289,9 @@
         },
         {
           "file": ".claude/skills/exp-artifact/SKILL.md"
+        },
+        {
+          "file": ".claude/skills/exp-blog/SKILL.md"
         }
       ],
       "enforced_by": "—(手順。機械強制はしない — 対象は成果物ごとに変わるため)"
