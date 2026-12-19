@@ -574,6 +574,33 @@ def apply_block(index_path: Path, marker: str, table: list[str], check: bool) ->
     return True
 
 
+_ROW_ID = re.compile(r"^\|\s*\[`([^`]+)`\]", re.M)
+
+
+def describe_drift(index_path: Path, marker: str, table: list[str]) -> list[str]:
+    """--check で INDEX がずれたとき、**どの行が**ずれたかを言う(原因の当たりを付けるため)。"""
+    text = index_path.read_text(encoding="utf-8")
+    start, end = f"<!-- gen:{marker}:start -->", f"<!-- gen:{marker}:end -->"
+    try:
+        old_block = text.split(start, 1)[1].split(end, 1)[0]
+    except IndexError:
+        return []
+    old_rows = {m.group(1): ln for ln in old_block.splitlines() for m in [_ROW_ID.match(ln)] if m}
+    new_rows = {m.group(1): ln for ln in table for m in [_ROW_ID.match(ln)] if m}
+    out = []
+    gone = sorted(set(old_rows) - set(new_rows))
+    added = sorted(set(new_rows) - set(old_rows))
+    changed = sorted(k for k in set(old_rows) & set(new_rows) if old_rows[k] != new_rows[k])
+    if gone:
+        out.append("INDEX にあるが手元に無い(または REPORT.md が読めない): " + ", ".join(gone)
+                   + "  → 別の PC が実体を push していない / pull 前 の可能性")
+    if added:
+        out.append("手元にあるが INDEX に無い: " + ", ".join(added) + "  → 再生成して git add")
+    if changed:
+        out.append("フロントマターと内容が違う行: " + ", ".join(changed))
+    return out
+
+
 # --- 自己検査(撤回ゲート) --------------------------------------------------
 _SELFTEST_EPOCH = "2026-08-06"
 _SELFTEST_CASES = [
@@ -714,9 +741,12 @@ def main(argv: list[str]) -> int:
     warnings += warns
     problems += probs
     top_index = exp_dir / "INDEX.md"
+    drift_notes: list[str] = []
     try:
         if apply_block(top_index, "experiments-index", table, args.check):
             changed.append(top_index)
+            if args.check:
+                drift_notes = describe_drift(top_index, "experiments-index", table)
     except MetaError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
@@ -785,6 +815,8 @@ def main(argv: list[str]) -> int:
             print("\n--check: 以下の INDEX がフロントマターと不一致(再生成が必要):")
             for c in changed:
                 print(f"    {c}")
+            for d in drift_notes:
+                print(f"    - {d}")
             return 1
         print("--check: 全 INDEX がフロントマターと一致")
         return 0

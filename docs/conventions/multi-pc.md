@@ -25,10 +25,14 @@ PC 名や常駐セッションの名前など、ワークスペース固有の�
   通過記録を書く。PreToolUse(*) は通過記録が無ければ deny する。
   別 PC のセッションはシェルから見えない（`claude agents --json` はこの PC だけ）ので、
   Claude の `ListAgents` を確認の手段にしている。
-- 有効にする：ノートの `.lab-config.json` に
-  `"resident_sessions": ["mac-local", "santai-local"]` を書き、
-  `.claude/settings.json` に hook を入れる（`python3 tools/sync_claude_settings.py` で
-  テンプレートから生成。既存ファイルは上書きされるので、手で足した設定があれば確認する）。
+- 有効にする：ノートの **`.lab-config.shared.json`（git 管理）** に
+  `"resident_sessions": ["mac-local", "santai-local"]` を書く。pull で全 PC に届く。
+  PC 固有に変えたいときだけ `.lab-config.json`（git 管理外）に同じ鍵を書くと、そちらが優先される
+  （空リストにするとその PC では関門が無効）。
+  hook は `./setup` が `.claude/settings.json` に足す（`tools/sync_claude_settings.py`。
+  既存の設定は消さず、テンプレートにあって手元に無い hook だけを足す）。
+- **落ちたら止める**：判定中に例外が出たら deny し、理由にエラーを載せる。
+  hook のコマンドは `; exit 0` で終わるので、素通しにすると関門が無いのと同じになる。
 - 見えないセッションがあれば、ユーザーにその PC での起動を頼む。
 - **今回は不要と本人が判断したとき**は、本人が `! python3 tools/peer_gate.py waive [時間]`
   を打つ（既定 2 時間、この PC の全セッション）。Claude が代わりに免除しない。

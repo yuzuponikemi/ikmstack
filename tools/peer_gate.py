@@ -11,9 +11,16 @@ Remote Control つきで開いておき、別 PC の作業(その PC にしか�
 ListAgents ツールにしか出てこない。そこで PostToolUse(ListAgents) が結果を読んで
 セッションごとの通過記録を書き、PreToolUse(*) がそれを確かめる。
 
-設定(記録層の .lab-config.json。無ければ関門は無効):
+設定(記録層。どちらにも無ければ関門は無効):
+
+  .lab-config.shared.json(git 管理。全 PC に pull で届く)  ← 通常はこちら
+  .lab-config.json       (git 管理外。PC 固有の上書きが要るときだけ)
 
   "resident_sessions": ["mac-local", "santai-local"]
+
+落ちたら止める(fail-closed): pre の判定中に例外が出たら deny し、理由にエラーを載せる。
+hook のコマンドは `; exit 0` で終わるので、落ちたまま素通しにすると関門が無いのと同じになる
+(santai の cp1252 で実際に起きた)。直せないときは本人が `waive` で外す。
 
 使い方(hook からの呼び出しは .claude/settings.json.template を参照):
 
@@ -45,14 +52,19 @@ WAIVE_FILE = "waive-until"
 
 
 def load_required(cwd: Path) -> list[str]:
+    """resident_sessions を読む。PC 固有の .lab-config.json に鍵があればそれを優先し、
+    無ければ git 管理の .lab-config.shared.json を使う。"""
     for d in [cwd, *cwd.parents]:
-        cfg = d / ".lab-config.json"
-        if cfg.is_file():
-            try:
-                names = json.loads(cfg.read_text(encoding="utf-8")).get("resident_sessions") or []
-            except (OSError, ValueError):
-                return []
-            return [str(n) for n in names if str(n).strip()]
+        local, shared = d / ".lab-config.json", d / ".lab-config.shared.json"
+        if not (local.is_file() or shared.is_file()):
+            continue
+        for cfg in (local, shared):
+            if not cfg.is_file():
+                continue
+            data = json.loads(cfg.read_text(encoding="utf-8"))  # 壊れた設定は例外のまま上げる
+            if "resident_sessions" in data:
+                return [str(n) for n in (data["resident_sessions"] or []) if str(n).strip()]
+        return []
     return []
 
 
@@ -237,6 +249,21 @@ def _selftest_cp1252() -> list[str]:
         r = run("pre", {"session_id": "w", "tool_name": "Bash"})
         if r.returncode != 0 or r.stdout.strip():
             failures.append("cp1252: 通過記録の後も pre が止めた")
+        # 設定の読み分け: shared だけ / local が上書き / 壊れた設定は止める側
+        (nb / ".lab-config.json").unlink()
+        (nb / ".lab-config.shared.json").write_text('{"resident_sessions": ["a-local"]}', encoding="utf-8")
+        if load_required(nb) != ["a-local"]:
+            failures.append(f"shared の resident_sessions を読めなかった: {load_required(nb)}")
+        (nb / ".lab-config.json").write_text('{"resident_sessions": []}', encoding="utf-8")
+        if load_required(nb) != []:
+            failures.append("local の上書き(空=無効)が効かなかった")
+        (nb / ".lab-config.json").write_text('{"resident_sessions": [', encoding="utf-8")
+        r = run("pre", {"session_id": "z", "tool_name": "Bash"})
+        if b'"deny"' not in r.stdout or "落ちました".encode() not in r.stdout:
+            failures.append(f"壊れた設定で fail-closed にならなかった: {r.stdout[:200]!r}")
+        r = run("pre", {"session_id": "z", "tool_name": "ListAgents"})
+        if r.stdout.strip():
+            failures.append("壊れた設定で ListAgents まで止めた")
     return failures
 
 
@@ -246,10 +273,19 @@ def main(argv: list[str]) -> int:
     if cmd == "--selftest":
         return _selftest()
     cwd = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
-    required = load_required(cwd)
 
     if cmd == "pre":
-        reason = decide_pre(_read_stdin(), required)
+        try:
+            data = _read_stdin()
+            if data.get("tool_name") in ALWAYS_ALLOWED:
+                return 0
+            reason = decide_pre(data, load_required(cwd))
+        except Exception as e:  # fail-closed: 判定できないなら止める
+            if waived() is not None:
+                return 0
+            reason = (f"peer_gate.py が判定中に落ちました({type(e).__name__}: {e})。"
+                      "関門は止める側に倒しています。ユーザーに伝え、直すまでの間は本人に "
+                      "`! python3 tools/peer_gate.py waive` を打ってもらってください。")
         if reason:
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
@@ -258,7 +294,10 @@ def main(argv: list[str]) -> int:
             }}, ensure_ascii=False))
         return 0
     if cmd == "post":
-        note = handle_post(_read_stdin(), required)
+        try:
+            note = handle_post(_read_stdin(), load_required(cwd))
+        except Exception as e:
+            note = f"peer_gate.py post が落ちました({type(e).__name__}: {e})。通過記録は書けていません。ユーザーに伝えてください。"
         if note:
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
@@ -273,6 +312,7 @@ def main(argv: list[str]) -> int:
         print(f"peer gate: {time.strftime('%H:%M', time.localtime(until))} まで免除(この PC の全セッション)")
         return 0
     if cmd == "status":
+        required = load_required(cwd)
         w = waived()
         print(f"resident_sessions: {required or '(未設定 → 関門は無効)'}")
         print(f"waive: {time.strftime('%Y-%m-%d %H:%M', time.localtime(w)) + ' まで' if w else 'なし'}")

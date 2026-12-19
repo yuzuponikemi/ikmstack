@@ -96,19 +96,17 @@ sync_owned() {
   git -C "$NB" config core.hooksPath .githooks 2>/dev/null || true
   sync_gitignore_block "$NB"
   sync_gitattributes_block "$NB"
-  # .claude/settings.json (gitignored, per machine) carries the SessionStart hook that
-  # runs tools/sync_status.py (drift from origin / never-pushed experiments / ID
-  # collisions). Generate it only when absent — never overwrite a machine's own edits.
-  if [ ! -f "$NB/.claude/settings.json" ] && [ -f "$NB/.lab-config.json" ]; then
+  # .claude/settings.json (gitignored, per machine) carries the harness hooks
+  # (SessionStart → sync_status.py, PreToolUse/PostToolUse → peer_gate.py).
+  # Merge on every run: add hooks the template has and this machine lacks, never
+  # remove or overwrite the machine's own settings (tools/sync_claude_settings.py).
+  if [ -f "$NB/.lab-config.json" ]; then
     local PYX
     PYX=$(command -v python3 || command -v python || true)
     if [ -n "$PYX" ]; then
-      (cd "$NB" && "$PYX" tools/sync_claude_settings.py >/dev/null) \
-        && echo "  generated: .claude/settings.json (SessionStart → tools/sync_status.py)"
+      (set -o pipefail; cd "$NB" && "$PYX" tools/sync_claude_settings.py | sed 's/^/  /') \
+        || echo "  warn: .claude/settings.json の同期に失敗(上のメッセージを参照)"
     fi
-  elif [ -f "$NB/.claude/settings.json" ] && ! { grep -q "sync_status.py" "$NB/.claude/settings.json" && grep -q "peer_gate.py" "$NB/.claude/settings.json"; }; then
-    echo "  note: .claude/settings.json lacks the SessionStart sync check or the peer gate; merge the hooks from"
-    echo "        $SRC/.claude/settings.json.template by hand (not overwritten automatically)."
   fi
 }
 

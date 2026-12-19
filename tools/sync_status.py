@@ -48,7 +48,7 @@ def upstream(repo: Path) -> str | None:
     return None
 
 
-def repo_report(repo: Path, label: str, fetch: bool) -> list[str]:
+def repo_report(repo: Path, label: str, fetch: bool, dirty_warn: int = DIRTY_WARN) -> list[str]:
     out: list[str] = []
     if git(repo, "rev-parse", "--git-dir").returncode != 0:
         return out
@@ -74,7 +74,7 @@ def repo_report(repo: Path, label: str, fetch: bool) -> list[str]:
     lines = st.stdout.splitlines() if st.returncode == 0 else []
     mod = sum(1 for x in lines if not x.startswith("??"))
     unt = sum(1 for x in lines if x.startswith("??"))
-    if mod + unt >= DIRTY_WARN:
+    if mod + unt >= dirty_warn and (dirty_warn > 1 or mod):
         out.append(f"{label}: {mod} modified + {unt} untracked path(s) uncommitted "
                    f"(other machines cannot see them)")
     return out
@@ -118,7 +118,9 @@ def main(argv=None) -> int:
         issues += notebook_extras(root)
         harness = Path(__file__).resolve().parent.parent
         if harness.resolve() != root.resolve():
-            issues += repo_report(harness, f"harness ({harness.name})", not a.no_fetch)
+            # ハーネスは全セッションが読むので、追跡中ファイルの未コミット変更は1件でも知らせる
+            # (santai の ikmstack に別セッションの変更が17件溜まり、閾値20で黙っていた)。
+            issues += repo_report(harness, f"harness ({harness.name})", not a.no_fetch, dirty_warn=1)
     except Exception as e:  # a status check must never break session start
         issues.append(f"sync_status error: {type(e).__name__}: {e}")
 

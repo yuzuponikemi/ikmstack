@@ -158,6 +158,23 @@ if [ -f tools/dr/test_fail_closed.py ]; then
   add "failclosed ✓"
 fi
 
+if [ -f tools/peer_gate.py ] && [ -f docs/conventions/policy-registry.json ]; then
+  # Claude Code の hook として呼ばれる tool の自己検査。hook は `; exit 0` で終わるので、
+  # 壊れても実行時には誰も気づかない(peer_gate が Windows で黙って開いていた)。
+  # ここで落ちるべきときに落ちることを確かめる。
+  out=""; status=0
+  for t in tools/peer_gate.py tools/sync_claude_settings.py; do
+    o=$("$PY" "$t" --selftest 2>&1) || { status=1; out="$out$t: $o"$'\n'; }
+  done
+  if [ "$status" -ne 0 ]; then
+    echo "$out"
+    echo
+    echo "✗ hook から呼ばれる tool の自己検査が落ちました。"
+    exit 1
+  fi
+  add "hooktools ✓"
+fi
+
 if [ -f docs/harness-map.md ]; then
   # ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。
   out=$("$PY" tools/harness_map.py --check 2>&1)
