@@ -55,14 +55,36 @@ while [ $# -gt 0 ]; do
 done
 
 # ── link helper: never clobber a real (non-symlink) dir we don't own ──────────
+# symlink を張る。失敗したら LINK_FAILED=1 にして 1 を返す(呼び出し側が「wired」と嘘をつかない)。
+# Windows(Git Bash)の落とし穴: 本物の symlink を作れないと ln は黙ってディレクトリを
+# **コピー**し、既存のリンクがあると「Not a directory」で失敗してリンクの中にランダム名の
+# コピー(CufQydBh/ など)を残す(santai で再現、2026-12-20)。そこで
+#   1. 既に同じ場所を指していれば何もしない(実体のパスで比較)
+#   2. 張るときは MSYS=winsymlinks:nativestrict(作れなければコピーせず失敗させる)
+#   3. 一時名に張ってから差し替える(失敗しても既存の正しいリンクを壊さない)
+LINK_FAILED=0
 _link() {
-  local target="$1" link="$2"
-  if [ -L "$link" ] || [ ! -e "$link" ]; then
-    ln -snf "$target" "$link"
-    return 0
+  local target="$1" link="$2" tmp err
+  if [ -L "$link" ]; then
+    if [ "$(cd "$link" 2>/dev/null && pwd -P)" = "$(cd "$target" 2>/dev/null && pwd -P)" ] \
+       && [ -n "$(cd "$target" 2>/dev/null && pwd -P)" ]; then
+      return 0
+    fi
+  elif [ -e "$link" ]; then
+    echo "  skip (exists, not a symlink): $link" >&2
+    LINK_FAILED=1
+    return 1
   fi
-  echo "  skip (exists, not a symlink): $link" >&2
-  return 1
+  tmp="$link.ikmstack-new.$$"
+  if ! err=$(MSYS=winsymlinks:nativestrict ln -sn "$target" "$tmp" 2>&1) || [ ! -L "$tmp" ]; then
+    [ -L "$tmp" ] && rm -f "$tmp"
+    echo "  ERROR: symlink を張れない: $link → $target ${err:+($err)}" >&2
+    echo "         Windows なら「開発者モード」を有効にするか、管理者の Git Bash で setup を回す" >&2
+    LINK_FAILED=1
+    return 1
+  fi
+  [ -L "$link" ] && rm -f "$link"
+  mv "$tmp" "$link"
 }
 
 skill_link_name() {
@@ -81,6 +103,7 @@ skill_link_name() {
 # — cp で配ると更新が二度と届かない(既存ノートを更新する経路が無くなる)。
 sync_owned() {
   local NB="$1"
+  LINK_FAILED=0   # ノートの配線の失敗だけを数える(skill の skip は別扱い)
   _link "$SRC/tools" "$NB/tools" || true
   _link "$SRC/.githooks" "$NB/.githooks" || true
   # 実験テンプレは「仕組み」なのでハーネスが持つ。/exp-new は symlink 越しに cp -R する。
@@ -120,15 +143,25 @@ _sync_marked_block() {   # $1=対象ファイル, $2=本文(複数行)
   local END="# <<< ikmstack managed <<<"
   touch "$f"
   tmp="$(mktemp)"; printf '%s\n' "$body" > "$tmp"
+  # Windows で CRLF のファイルでもマーカを見つけられるよう、行末の CR を外して比較する。
+  # 書き換えは**改行コード以外に差があるときだけ**(CRLF→LF だけの差分で M にしない)。
   if grep -qF "$START" "$f" 2>/dev/null; then
     awk -v s="$START" -v e="$END" -v bf="$tmp" '
+      { sub(/\r$/, "") }
       $0==s { print; while ((getline line < bf) > 0) print line; close(bf); skip=1; next }
       $0==e { skip=0; print; next }
-      !skip { print }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+      !skip { print }' "$f" > "$f.tmp"
   else
-    { printf '\n%s\n' "$START"; cat "$tmp"; printf '%s\n' "$END"; } >> "$f"
+    { tr -d '\r' < "$f"; printf '\n%s\n' "$START"; cat "$tmp"; printf '%s\n' "$END"; } > "$f.tmp"
   fi
   rm -f "$tmp"
+  if [ "$(tr -d '\r' < "$f")" = "$(cat "$f.tmp")" ]; then
+    rm -f "$f.tmp"
+    SYNC_BLOCK_CHANGED=0
+  else
+    mv "$f.tmp" "$f"
+    SYNC_BLOCK_CHANGED=1
+  fi
 }
 
 # .gitignore の「ハーネス管理ブロック」をマーカ間で置換する(二重帳簿と同じ型)。
@@ -145,7 +178,7 @@ experiments/**/verification/*.ipynb
 experiments/**/verification/*.html
 BLOCK
 )"
-  echo "  .gitignore: ハーネス管理ブロックを更新"
+  [ "$SYNC_BLOCK_CHANGED" = 1 ] && echo "  .gitignore: ハーネス管理ブロックを更新" || echo "  .gitignore: ハーネス管理ブロックは最新"
 }
 
 # .gitattributes の「ハーネス管理ブロック」。生成物をマージさせないための宣言。
@@ -158,7 +191,7 @@ sync_gitattributes_block() {
 experiments/INDEX.md merge=union
 BLOCK
 )"
-  echo "  .gitattributes: ハーネス管理ブロックを更新(生成物はマージせず再生成)"
+  [ "$SYNC_BLOCK_CHANGED" = 1 ] && echo "  .gitattributes: ハーネス管理ブロックを更新(生成物はマージせず再生成)" || echo "  .gitattributes: ハーネス管理ブロックは最新"
 }
 
 # ── git の同期状態(多台運用の可視化)────────────────────────────────
@@ -222,6 +255,10 @@ wire_notebook() {
   printf '%s\n' "$NB" > "$STATE_DIR/notebook"
   touch "$STATE_DIR/notebooks"
   grep -qxF "$NB" "$STATE_DIR/notebooks" 2>/dev/null || printf '%s\n' "$NB" >> "$STATE_DIR/notebooks"
+  if [ "$LINK_FAILED" -ne 0 ]; then
+    echo "  ✗ symlink の一部を張れなかった(上の ERROR / skip を参照)。ノートの配線は未完了" >&2
+    return 1
+  fi
   echo "  wired: tools/ → $SRC/tools, .githooks/ → $SRC/.githooks (gitignored, hooksPath set)"
   echo "  registered notebook → $STATE_DIR/notebooks (default → $STATE_DIR/notebook)"
 }
