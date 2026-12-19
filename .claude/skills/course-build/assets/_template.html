@@ -14,7 +14,7 @@
 <script src="../assets/course-config.js" defer></script>
 <script src="../assets/course.js" defer></script>
 <style>
-/* chapter-specific styles (prefix with cxx-) */
+/* chapter-specific styles (prefix with cxx-). Size text in rem/em, not px, so the page text stepper (A−/A＋ in the top bar) scales it. */
 </style>
 </head>
 <body data-ch="Cxx">
@@ -98,6 +98,8 @@
 // All scripts are `defer`, so wait for DOMContentLoaded before using TC.*.
 // Do NOT call renderMathInElement here: course.js renders math once with the shared macros (\\Var, \\E, ...).
 // If a lab inserts new text containing \\( \\), call TC.renderMath(thatElement) after inserting it.
+// Canvas text: set g.font with a px size after TC.canvas(); it follows the figure text stepper automatically.
+// Wide static SVGs (viewBox width >= 500) get a width / text-size toolbar on their own; give text a font-size attribute.
 document.addEventListener("DOMContentLoaded", () => {
   // ...
 });
