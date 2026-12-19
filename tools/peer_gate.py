@@ -157,10 +157,21 @@ def _read_stdin() -> dict:
 
 
 def _selftest() -> int:
+    failures: list[str] = []
+    # 自己検査は「対話セッションで関門が働くか」を見る。SDK 実行(CLAUDE_CODE_ENTRYPOINT=sdk-*)の
+    # 中から走らせると免除が効いて「未確認なのに通った」と誤って落ちるので、検査の間だけ外す。
+    saved_entry = os.environ.pop("CLAUDE_CODE_ENTRYPOINT", None)
+    try:
+        return _selftest_body(failures)
+    finally:
+        if saved_entry is not None:
+            os.environ["CLAUDE_CODE_ENTRYPOINT"] = saved_entry
+
+
+def _selftest_body(failures: list[str]) -> int:
     import tempfile
 
     global STATE_DIR
-    failures = []
     listing = (
         "This session is mac-1 [5b55d6] — the name other sessions use\n\n"
         "Peer sessions (3):\n"
@@ -197,6 +208,11 @@ def _selftest() -> int:
         self_listing = "This session is santai-local [1018e2] — x\n  mac-local [37af6b]  ·  interactive  ·  idle\n"
         if handle_post({"session_id": "s4", "tool_response": self_listing}, req):
             failures.append("自分自身が常駐セッションのとき不足と判定した")
+        (Path(tmp) / WAIVE_FILE).unlink()
+        os.environ["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
+        if decide_pre({**base, "session_id": "s6"}, req) is not None:
+            failures.append("SDK 実行(sdk-*)なのに止められた")
+        del os.environ["CLAUDE_CODE_ENTRYPOINT"]
     failures += _selftest_cp1252()
     for f in failures:
         print(f"FAIL: {f}", file=sys.stderr)
