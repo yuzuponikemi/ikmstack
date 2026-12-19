@@ -185,15 +185,63 @@ def _selftest() -> int:
         self_listing = "This session is santai-local [1018e2] — x\n  mac-local [37af6b]  ·  interactive  ·  idle\n"
         if handle_post({"session_id": "s4", "tool_response": self_listing}, req):
             failures.append("自分自身が常駐セッションのとき不足と判定した")
+    failures += _selftest_cp1252()
     for f in failures:
         print(f"FAIL: {f}", file=sys.stderr)
     if failures:
         return 1
-    print("--selftest: peer_gate の検査すべて期待どおり")
+    print("--selftest: peer_gate の検査すべて期待どおり(cp1252 の入出力を含む)")
     return 0
 
 
+def _force_utf8() -> None:
+    """hook の入出力を UTF-8 に固定する。
+
+    Windows の Python は stdin/stdout が cp1252 になり、ListAgents の「·」が化けて名前を
+    拾えず、deny の JSON を書く print も UnicodeEncodeError で落ちる。hook のコマンドは
+    `; exit 0` で終わるので落ちても気づけず、**関門が開いたままになる**(santai で再現、2026-12-19)。
+    """
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError):
+            pass
+
+
+def _selftest_cp1252() -> list[str]:
+    """cp1252 の入出力でも pre が deny を出し、post が通過記録を書くかを別プロセスで確かめる。"""
+    import subprocess
+    import tempfile
+
+    failures = []
+    listing = "This session is mac-1 [5b55d6] — x\n  mac-local [37af6b]  ·  interactive\n  santai-local [1018e2]  ·  Remote Control\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        nb = Path(tmp) / "nb"
+        nb.mkdir()
+        (nb / ".lab-config.json").write_text('{"resident_sessions": ["mac-local", "santai-local"]}', encoding="utf-8")
+        env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0",
+               "CLAUDE_PROJECT_DIR": str(nb), "IKM_PEER_GATE_DIR": str(Path(tmp) / "state")}
+        env.pop("CLAUDE_CODE_ENTRYPOINT", None)
+
+        def run(mode: str, payload: dict) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, __file__, mode],
+                                  input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                  capture_output=True, env=env)
+
+        r = run("pre", {"session_id": "w", "tool_name": "Bash"})
+        if r.returncode != 0 or b'"deny"' not in r.stdout:
+            failures.append(f"cp1252: pre が deny を出せなかった (rc={r.returncode}) {r.stderr[-200:]!r}")
+        r = run("post", {"session_id": "w", "tool_name": "ListAgents", "tool_response": {"listing": listing}})
+        if r.returncode != 0 or not (Path(tmp) / "state" / "w").exists():
+            failures.append(f"cp1252: post が通過記録を書けなかった (rc={r.returncode}) {r.stderr[-200:]!r}")
+        r = run("pre", {"session_id": "w", "tool_name": "Bash"})
+        if r.returncode != 0 or r.stdout.strip():
+            failures.append("cp1252: 通過記録の後も pre が止めた")
+    return failures
+
+
 def main(argv: list[str]) -> int:
+    _force_utf8()
     cmd = argv[0] if argv else "status"
     if cmd == "--selftest":
         return _selftest()
