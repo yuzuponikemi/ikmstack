@@ -148,6 +148,9 @@ AI コーディングエージェント向けのリポジトリ規約。
    セッション開始時に `tools/sync_status.py` が、origin との分岐・未 commit の量・origin に無い
    実験・番号の衝突を知らせる(`.claude/settings.json` の SessionStart フック。`./setup` が
    無いときだけ生成する。手で見るなら `python3 tools/sync_status.py`)
+9. **複数 PC では各 PC に常駐セッションを置き、全員が `ListAgents` に見えてから作業を始める**
+   (`tools/peer_gate.py` が PreToolUse で強制。設定は `.lab-config.json` の `resident_sessions`)。
+   正本: [docs/conventions/multi-pc.md](docs/conventions/multi-pc.md)
 
 ## 知見の昇格(tips → KB)
 

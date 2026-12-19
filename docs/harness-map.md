@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **20** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **26**
+スキル **20** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **27**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -192,6 +192,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `tools/jobtrail.py` | jobtrail — 会社の公開求人を、ウェブ保存版の全時点から時系列に並べる。 |
 | `tools/log_draft.py` | log_draft.py — その日の commit から日次ログの**草稿**を組む(依存なし) |
 | `tools/notebook_map.py` | notebook_map.py — 記録層(ノート)の地図に手書きされた skill 一覧の鮮度検査。 |
+| `tools/peer_gate.py` | peer_gate.py — 常駐セッション(他 PC の作業窓口)が見えるまで作業を始めさせない関門 |
 | `tools/policy_gate.py` | Policy drift gate: keep harness policy copies in sync with canonicals. |
 | `tools/pptx_preview.py` | pptx_preview.py — .pptx を目視確認用の PDF に描き起こす(GUI 不要). |
 | `tools/pr_merge_guard.py` | pr_merge_guard.py — PreToolUse guard: PR は draft 作成まで・マージはユーザー承認後。 |

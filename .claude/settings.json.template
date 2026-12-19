@@ -15,6 +15,30 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && [ -f tools/peer_gate.py ] && $(command -v python3 || command -v python) tools/peer_gate.py pre; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "ListAgents",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && [ -f tools/peer_gate.py ] && $(command -v python3 || command -v python) tools/peer_gate.py post; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

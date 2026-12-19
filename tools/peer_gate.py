@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""peer_gate.py — 常駐セッション(他 PC の作業窓口)が見えるまで作業を始めさせない関門
+
+複数 PC 運用では、各 PC に ikmnote の常駐セッション(例: mac-local / santai-local)を
+Remote Control つきで開いておき、別 PC の作業(その PC にしか無いファイル・GPU・push 漏れ)は
+そこへ SendMessage で頼む。その前提が崩れていると気づかずに作業を進めないよう、
+**ListAgents で全常駐セッションが見えるまで、他のツールを使わせない**。
+
+なぜ hook でなく ListAgents を使うか: シェルから見えるのはこの PC のセッションだけ
+(`claude agents --json`)で、別 PC の Remote Control セッションは Claude の
+ListAgents ツールにしか出てこない。そこで PostToolUse(ListAgents) が結果を読んで
+セッションごとの通過記録を書き、PreToolUse(*) がそれを確かめる。
+
+設定(記録層の .lab-config.json。無ければ関門は無効):
+
+  "resident_sessions": ["mac-local", "santai-local"]
+
+使い方(hook からの呼び出しは .claude/settings.json.template を参照):
+
+  python3 tools/peer_gate.py pre        # PreToolUse  — 未確認なら deny
+  python3 tools/peer_gate.py post       # PostToolUse(ListAgents) — 全員見えたら通過記録
+  python3 tools/peer_gate.py waive [時間] # 本人が一時的に関門を外す(既定 2 時間)。`! ` で打つ
+  python3 tools/peer_gate.py status     # 設定と免除状態を表示
+  python3 tools/peer_gate.py --selftest
+
+関門が開かない例外(誤って作業を止めないため):
+  * `resident_sessions` が未設定 / .lab-config.json が無い
+  * サブエージェントの呼び出し(hook 入力に agent_id がある)— 親が確認済みのはず
+  * 非対話実行(`claude -p` 等。CLAUDE_CODE_ENTRYPOINT が sdk-*)— ベンチ・スクリプト用
+  * 本人の免除中(waive)
+  * ListAgents / ToolSearch / AskUserQuestion / ReadNotifications — 確認と相談に要る
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("IKM_PEER_GATE_DIR", Path.home() / ".cache" / "ikmstack" / "peer-gate"))
+ALWAYS_ALLOWED = {"ListAgents", "ToolSearch", "AskUserQuestion", "ReadNotifications"}
+WAIVE_FILE = "waive-until"
+
+
+def load_required(cwd: Path) -> list[str]:
+    for d in [cwd, *cwd.parents]:
+        cfg = d / ".lab-config.json"
+        if cfg.is_file():
+            try:
+                names = json.loads(cfg.read_text(encoding="utf-8")).get("resident_sessions") or []
+            except (OSError, ValueError):
+                return []
+            return [str(n) for n in names if str(n).strip()]
+    return []
+
+
+def waived() -> float | None:
+    """免除の期限(epoch 秒)。免除中でなければ None。"""
+    try:
+        until = float((STATE_DIR / WAIVE_FILE).read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return until if until > time.time() else None
+
+
+def marker(session_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id or "unknown")
+    return STATE_DIR / safe
+
+
+def visible_names(listing: str) -> set[str]:
+    """ListAgents の出力から、見えているセッション名(自分自身を含む)を取り出す。"""
+    names = set()
+    m = re.search(r"This session is (.+?) \[[0-9a-f]+\]", listing)
+    if m:
+        names.add(m.group(1).strip())
+    for line in listing.splitlines():
+        m = re.match(r"\s*(.+?) \[[0-9a-f]+\]\s+·", line)
+        if m:
+            names.add(m.group(1).strip())
+    return names
+
+
+def _response_text(resp) -> str:
+    if isinstance(resp, str):
+        return resp
+    if isinstance(resp, list):
+        return "\n".join(_response_text(x) for x in resp)
+    if isinstance(resp, dict):
+        for k in ("text", "content", "output", "result"):
+            if k in resp:
+                return _response_text(resp[k])
+        return json.dumps(resp, ensure_ascii=False)
+    return str(resp)
+
+
+def _exempt(data: dict) -> bool:
+    if data.get("agent_id"):
+        return True
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
+        return True
+    return waived() is not None
+
+
+def decide_pre(data: dict, required: list[str]) -> str | None:
+    """deny の理由を返す。通すなら None。"""
+    if not required or data.get("tool_name") in ALWAYS_ALLOWED or _exempt(data):
+        return None
+    if marker(data.get("session_id", "")).exists():
+        return None
+    names = " / ".join(required)
+    return (
+        f"作業を始める前に、常駐セッション({names})が見えるかを確認してください。"
+        "ListAgents を呼ぶと自動で確認され、全員見えればこの関門は開きます。"
+        "見えないセッションがあれば、ユーザーにその PC での起動(Remote Control つき・bypass モード)を頼むこと。"
+        "ユーザーが今回は不要と判断した場合は、本人に `! python3 tools/peer_gate.py waive` を実行してもらう"
+        "(Claude が代わりに免除しない)。正本: ikmstack docs/conventions/multi-pc.md"
+    )
+
+
+def handle_post(data: dict, required: list[str]) -> str | None:
+    """通過記録を書く。不足があれば Claude に渡す追記文を返す。"""
+    if not required:
+        return None
+    seen = visible_names(_response_text(data.get("tool_response", "")))
+    missing = [n for n in required if n not in seen]
+    if missing:
+        return (
+            f"常駐セッションのうち {', '.join(missing)} が見えません。作業の関門は閉じたままです。"
+            "ユーザーにその PC で ikmnote のセッションを Remote Control つき・bypass モードで起動し、"
+            f"名前を {', '.join(missing)} にするよう頼んでください。起動後にもう一度 ListAgents を呼ぶ。"
+            "今回は不要とユーザーが判断したら、本人に `! python3 tools/peer_gate.py waive` を打ってもらう。"
+        )
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    marker(data.get("session_id", "")).write_text(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
+    return None
+
+
+def _read_stdin() -> dict:
+    try:
+        return json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return {}
+
+
+def _selftest() -> int:
+    import tempfile
+
+    global STATE_DIR
+    failures = []
+    listing = (
+        "This session is mac-1 [5b55d6] — the name other sessions use\n\n"
+        "Peer sessions (3):\n"
+        "  mac-local [37af6b]  ·  interactive  ·  idle  ·  started 44s ago\n"
+        "  santai-local [1018e2]  ·  Remote Control  ·  idle\n"
+        "  わたしの mbti は? [aff1e8]  ·  Remote Control  ·  idle\n"
+    )
+    req = ["mac-local", "santai-local"]
+    with tempfile.TemporaryDirectory() as tmp:
+        STATE_DIR = Path(tmp)
+        base = {"session_id": "s1", "tool_name": "Bash"}
+        if decide_pre(base, req) is None:
+            failures.append("未確認なのに Bash が通った")
+        if decide_pre({**base, "tool_name": "ListAgents"}, req) is not None:
+            failures.append("ListAgents が止められた")
+        if decide_pre({**base, "agent_id": "a1"}, req) is not None:
+            failures.append("サブエージェントが止められた")
+        if decide_pre(base, []) is not None:
+            failures.append("設定が無いのに止められた")
+        miss = handle_post({"session_id": "s1", "tool_response": listing.replace("santai-local", "x")}, req)
+        if not miss or "santai-local" not in miss or decide_pre(base, req) is None:
+            failures.append("santai-local 不在を検出できなかった / 関門が開いた")
+        if handle_post({"session_id": "s1", "tool_response": [{"type": "text", "text": listing}]}, req):
+            failures.append("全員見えているのに不足と判定した")
+        if decide_pre(base, req) is not None:
+            failures.append("確認後も止められた")
+        if decide_pre({**base, "session_id": "s2"}, req) is None:
+            failures.append("別セッションに通過記録が漏れた")
+        (Path(tmp) / WAIVE_FILE).write_text(str(time.time() + 60))
+        if decide_pre({**base, "session_id": "s3"}, req) is not None:
+            failures.append("免除中なのに止められた")
+        self_listing = "This session is santai-local [1018e2] — x\n  mac-local [37af6b]  ·  interactive  ·  idle\n"
+        if handle_post({"session_id": "s4", "tool_response": self_listing}, req):
+            failures.append("自分自身が常駐セッションのとき不足と判定した")
+    for f in failures:
+        print(f"FAIL: {f}", file=sys.stderr)
+    if failures:
+        return 1
+    print("--selftest: peer_gate の検査すべて期待どおり")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    cmd = argv[0] if argv else "status"
+    if cmd == "--selftest":
+        return _selftest()
+    cwd = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
+    required = load_required(cwd)
+
+    if cmd == "pre":
+        reason = decide_pre(_read_stdin(), required)
+        if reason:
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }}, ensure_ascii=False))
+        return 0
+    if cmd == "post":
+        note = handle_post(_read_stdin(), required)
+        if note:
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "additionalContext": note,
+            }}, ensure_ascii=False))
+        return 0
+    if cmd == "waive":
+        hours = float(argv[1]) if len(argv) > 1 else 2.0
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        until = time.time() + hours * 3600
+        (STATE_DIR / WAIVE_FILE).write_text(str(until))
+        print(f"peer gate: {time.strftime('%H:%M', time.localtime(until))} まで免除(この PC の全セッション)")
+        return 0
+    if cmd == "status":
+        w = waived()
+        print(f"resident_sessions: {required or '(未設定 → 関門は無効)'}")
+        print(f"waive: {time.strftime('%Y-%m-%d %H:%M', time.localtime(w)) + ' まで' if w else 'なし'}")
+        print(f"state dir: {STATE_DIR}")
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -106,8 +106,8 @@ sync_owned() {
       (cd "$NB" && "$PYX" tools/sync_claude_settings.py >/dev/null) \
         && echo "  generated: .claude/settings.json (SessionStart → tools/sync_status.py)"
     fi
-  elif [ -f "$NB/.claude/settings.json" ] && ! grep -q "sync_status.py" "$NB/.claude/settings.json"; then
-    echo "  note: .claude/settings.json has no SessionStart sync check; merge the hook from"
+  elif [ -f "$NB/.claude/settings.json" ] && ! { grep -q "sync_status.py" "$NB/.claude/settings.json" && grep -q "peer_gate.py" "$NB/.claude/settings.json"; }; then
+    echo "  note: .claude/settings.json lacks the SessionStart sync check or the peer gate; merge the hooks from"
     echo "        $SRC/.claude/settings.json.template by hand (not overwritten automatically)."
   fi
 }
