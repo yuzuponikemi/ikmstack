@@ -183,7 +183,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 |---|---|
 | `tools/check_report_figures.py` | check_report_figures.py — レポートの図リンクが「再生成出力先」を指すか検証(依存なし) |
 | `tools/check_untraceable_numbers.py` | check_untraceable_numbers.py -- flag empirical numbers that carry no provenance anchor. |
-| `tools/dr/`(14 scripts) | tools/dr — Deep Research 検証ツール (Phase 1 MVP) |
+| `tools/dr/`(15 scripts) | tools/dr — Deep Research 検証ツール (Phase 1 MVP) |
 | `tools/exp_artifact.py` | exp_artifact.py — 実験を「読み物 Artifact」にするための抽出と検査(依存なし) |
 | `tools/exp_id.py` | exp_id.py — experiment-ID numbering that sees origin, not just this checkout. |
 | `tools/gen_readview.py` | gen_readview.py — 読みビュー(HTML)生成の共通ステップ。 |

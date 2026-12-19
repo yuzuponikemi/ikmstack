@@ -113,6 +113,18 @@ python3 "$DR/dr_gate.py" <exp>/reports/claims.jsonl
 K5 が FAIL したら、未決着の問いを **ID つきで**散文に書く(手順2の節5)。
 ② が FAIL したら、出典の再取得を含むフル検証は `/dr-audit` を回す。
 
+**散文↔台帳の食い違い(`ledger_to_prose_check.py` の ERROR)を直しきれないまま終えるときは、
+必ず本文に明記してから commit・push する**(コミットできない記録を作らない):
+
+```bash
+python3 "$DR/ledger_to_prose_check.py" <exp>/reports/<レポート>.md <exp>/reports/claims.jsonl --disclose
+```
+
+散文の末尾に「未照合の食い違い(自動生成・dr-audit 前)」節が入り、明記済みの ERROR は
+pre-commit の dr ゲートを通る(明記の無い ERROR だけ止まる)。`/dr-audit` で直したら同じ
+コマンドを再実行すれば節が更新され、0件で消える。**なぜ**: 2026-12 に食い違いで止まった
+調査4本が1台の PC から出られず、origin の INDEX を壊した。
+
 ### 5. REPORT.md と INDEX を最新化する
 
 - `REPORT.md`(現状サマリ = 最初に読む唯一の権威)に結論と open question を反映する。
@@ -141,3 +153,4 @@ K5 が FAIL したら、未決着の問いを **ID つきで**散文に書く(�
 - `dr_gate.py` が PASS(または判断駆動の未検証が `/dr-audit` 待ちだと明記されている)
 - 散文に確度・反証・未決着・探索範囲の節がある
 - `REPORT.md` と `reports/INDEX.md` が最新
+- pre-commit の dr ゲートが通る状態で commit・push 済み(食い違いが残るなら `--disclose` で明記済み)

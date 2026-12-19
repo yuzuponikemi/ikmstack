@@ -227,6 +227,11 @@ def _print_result(res: GateResult, verbose: bool) -> None:
     print(f"\n{tag} {res.label}")
     for name, ok, out in res.steps:
         print(f"  {'ok ' if ok else 'FAIL'} :: {name}")
+        if ok and not verbose:
+            # Passing because the mismatches are disclosed in the prose: say so, never silently.
+            for ln in out.splitlines():
+                if ln.startswith("[DISCLOSED]"):
+                    print(f"        ⚠ {ln}")
         if not ok or verbose:
             for ln in out.strip().splitlines():
                 print(f"        {ln}")

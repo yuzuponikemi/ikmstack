@@ -49,7 +49,7 @@
 |---|---|---|
 | `validate_ledger.py` | 主張台帳 `claims.jsonl` のスキーマ・必須列・enum を検証 | stdlib のみ |
 | `numeric_compare.py` | 派生値の決定論 recompute(`derivation.vars`+`formula` を評価、丸め考慮で照合) | stdlib のみ |
-| `ledger_to_prose_check.py` | 散文↔台帳の追跡(参照の実在・検証済み・**数値ドリフト**・citation_error_rate)。数値ドリフトは**マーカと同じ文・同じ箇条書き項目・同じ表セル**の中だけを見る(境目を越えた数値は拾わない) | stdlib のみ |
+| `ledger_to_prose_check.py` | 散文↔台帳の追跡(参照の実在・検証済み・**数値ドリフト**・citation_error_rate)。数値ドリフトは**マーカと同じ文・同じ箇条書き項目・同じ表セル**の中だけを見る(境目を越えた数値は拾わない)。`--disclose` で今の ERROR を散文末尾の「未照合の食い違い」生成ブロックに書き込むと、明記済みの ERROR は通す(コミットを止めない。明記の無い ERROR だけ止める) | stdlib のみ |
 | `sampling_select.py` | リスク加重サンプリング(判断駆動=全数 / 補足=Z1.4 抜き取り選定) | stdlib のみ |
 | `dr_gate.py` | 受入ゲート(手動): 判断駆動主張が全数 verified か / 不良率 / 引用整合 | stdlib のみ |
 | `pdf_fetch.py` | 出典 PDF を落とし、頁数・sha256 と**読むべきページ窓の当たり**を出す(検証者が Read で読むための下ごしらえ。抽出テキストは判定根拠にしない) | stdlib のみ |
