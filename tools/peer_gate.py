@@ -89,10 +89,9 @@ def _response_text(resp) -> str:
     if isinstance(resp, list):
         return "\n".join(_response_text(x) for x in resp)
     if isinstance(resp, dict):
-        for k in ("text", "content", "output", "result"):
-            if k in resp:
-                return _response_text(resp[k])
-        return json.dumps(resp, ensure_ascii=False)
+        # 実物の ListAgents は {"listing": "..."}(2026-12-19 に hook 入力で確認)。
+        # キー名が変わっても拾えるよう、値をすべて連結して読む。
+        return "\n".join(_response_text(v) for v in resp.values())
     return str(resp)
 
 
@@ -173,7 +172,9 @@ def _selftest() -> int:
         if not miss or "santai-local" not in miss or decide_pre(base, req) is None:
             failures.append("santai-local 不在を検出できなかった / 関門が開いた")
         if handle_post({"session_id": "s1", "tool_response": [{"type": "text", "text": listing}]}, req):
-            failures.append("全員見えているのに不足と判定した")
+            failures.append("全員見えているのに不足と判定した(list 形)")
+        if handle_post({"session_id": "s5", "tool_response": {"listing": listing}}, req):
+            failures.append("全員見えているのに不足と判定した(実物の {listing} 形)")
         if decide_pre(base, req) is not None:
             failures.append("確認後も止められた")
         if decide_pre({**base, "session_id": "s2"}, req) is None:
