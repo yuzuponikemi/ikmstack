@@ -136,6 +136,8 @@ AI コーディングエージェント向けのリポジトリ規約。
 5. `REPORT.md` にフロントマターを書き、`python3 tools/report_meta.py` で `experiments/INDEX.md` を生成する
 6. **各セッション/検証の結末は一次記録 `reports/E###-R###_<YYYYMMDD>_<topic>.md`(フロントマター付き)に書き、`python3 tools/report_meta.py` で `reports/INDEX.md` を再生成する**
    (整合確認のみなら `python3 tools/report_meta.py --check`。pre-commit も同じ検査を回す)
+   INDEX に載る記録(`REPORT.md`・`reports/*.md`)は**同じコミットで `git add` する**。INDEX はディスクから
+   生成されるので、未追加の実験を抱えた PC で INDEX だけコミットすると行だけが他の PC に届く。`--check` はこれを止める
 7. 区切りで **`REPORT.md`(現状サマリ)を最新の結論に更新**する(覆った結論を残さない。`/exp-checkpoint`)。
    `MANIFEST.md` / `PLAN.md`(長期なら `DECISIONS.md` も)が現実とずれていないか確認する。
    確定した恒久知識は KB へ昇格する(`/kb-promote`。任意)
