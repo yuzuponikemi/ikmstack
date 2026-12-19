@@ -164,7 +164,8 @@ if [ -f tools/peer_gate.py ] && [ -f docs/conventions/policy-registry.json ]; th
   # ここで落ちるべきときに落ちることを確かめる。
   out=""; status=0
   for t in tools/peer_gate.py tools/sync_claude_settings.py; do
-    o=$("$PY" "$t" --selftest 2>&1) || { status=1; out="$out$t: $o"$'\n'; }
+    # Windows と同じ cp1252 の stdio で回す(日本語の print で落ちる不具合を Mac でも捕まえる)
+    o=$(PYTHONIOENCODING=cp1252 PYTHONUTF8=0 "$PY" "$t" --selftest 2>&1) || { status=1; out="$out$t: $o"$'\n'; }
   done
   if [ "$status" -ne 0 ]; then
     echo "$out"

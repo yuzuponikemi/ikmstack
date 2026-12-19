@@ -89,6 +89,13 @@ def _selftest() -> int:
 
 
 def main() -> int:
+    # Windows の Python は stdout が cp1252 で、日本語の print が UnicodeEncodeError になる
+    # (santai で再現。setup は pipefail なので setup ごと失敗扱いになる)。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError):
+            pass
     if "--selftest" in sys.argv:
         return _selftest()
     overwrite = "--overwrite" in sys.argv
