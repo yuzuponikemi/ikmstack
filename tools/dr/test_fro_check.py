@@ -7,6 +7,11 @@ from __future__ import annotations
 
 import subprocess
 import sys
+
+# Windows の既定 stdio は cp1252 で、日本語の print が UnicodeEncodeError になる。
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
 import tempfile
 from pathlib import Path
 

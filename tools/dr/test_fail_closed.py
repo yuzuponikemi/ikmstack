@@ -10,6 +10,11 @@ ledger_to_prose_check の正規表現が `c\\d+` 決め打ちで1件も拾わず
 from __future__ import annotations
 
 import sys
+
+# Windows の既定 stdio は cp1252 で、日本語の print が UnicodeEncodeError になる。
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
