@@ -115,6 +115,7 @@ INDEX/図リンクの pre-commit フックはそのまま動く。
 | `/runbook-review` | Runbook が「知らない人でも実行できる」原子性を満たすか関門にする |
 | `/pr-review-doc` | 実装 PR を図解 HTML のレビューガイドにする（読者レベル較正あり） |
 | `/course-build` | 知識体系を章別インタラクティブ HTML 学習コースに仕立てる（企画相談→一次資料→章仕様の関門→並行執筆→独立レビュー） |
+| `/lib-search` | 本のリストを文京区立図書館の蔵書検索に当て、邦訳・所蔵館・在架を表にする（読み取り専用） |
 | `/harness-edit` | ハーネス自身（skill・AGENTS・conventions）を正本/写しの規律で改訂する |
 
 agent：`dr-verifier`（主張を独立検証、`/dr-audit` が使う）。

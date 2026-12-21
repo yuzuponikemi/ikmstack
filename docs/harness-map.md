@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **20** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **27**
+スキル **21** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **27**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -166,6 +166,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | [harness-edit](../.claude/skills/harness-edit/SKILL.md) | Safely create or revise the harness's own source — skills (.claude/skills/*/SKILL.md), AGENTS.md, README.md, d… |
 | [kb-promote](../.claude/skills/kb-promote/SKILL.md) | Promote settled findings from an experiment to a shared Knowledge Base (KB) — extract confirmed knowledge from… |
 | [lab-log](../.claude/skills/lab-log/SKILL.md) | Write or update a daily lab log with the standard headings (目的/やったこと/わかったこと/次にやること), linking related experimen… |
+| [lib-search](../.claude/skills/lib-search/SKILL.md) | Look up books in the Bunkyo City Library (文京区立図書館) catalogue — resolve each book's Japanese translation title… |
 | [pr-review-doc](../.claude/skills/pr-review-doc/SKILL.md) | Turn an implementation PR (application, device software, firmware, etc.) into a self-contained illustrated HTM… |
 | [procedure-new](../.claude/skills/procedure-new/SKILL.md) | 手順書を3層トリロジー(① E2E Runbook 実行 / ② Principles & Triage 判断 / ③ Operation Notes 暗黙知)として起こす authoring スキル。 |
 | [readability-review](../.claude/skills/readability-review/SKILL.md) | 個別レポートが「その1本だけで読める(自走的=self-contained)」かを独立レビューする。 |
