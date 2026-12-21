@@ -43,7 +43,9 @@ E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF �
 
 依頼者がワークフローの実行を承諾したら、`assets/workflow.js` を Workflow ツールに渡す。
 
-- args: `{"work": "<W>/", "briefs": "<BR>/", "chapters": [...], "assign": [{"ch": "ch01", "k": 0}, ...]}`
+- args: `python -I $S/make_args.py <BR>` の出力(`{"work","briefs","chapters","assign"}`)をそのまま渡す。
+  **担当の一覧は手で書かない**(E091 の Lee & Seshia では手書きの一覧が1担当を落とし、無い担当を1つ入れた)。
+  一部だけ再実行するときは `--only <ch> ...`、準備と用語集を飛ばすときは `--skip-prep`。
 - 流れ: 章ごとの準備(並列)→ 用語集の統合(1体)→ 担当ごとに 一次訳(Sonnet)→ 推敲 → 差分照合(担当ごとに流れ、章の完了を待たない)。
 - 各段の指示は `briefs/`(`COMMON.md` が全段共通)。出力は `data/A/<ch>_part_<k>.jsonl`、`data/B/<ch>_{rev,issues,fix}_<k>.jsonl`。
 - 結果の JSON はラッパー(`{summary, logs, result}`)付き。`result` を読む。`ok=false` や欠けた担当は個別に再実行する。
@@ -70,6 +72,7 @@ python -I -X utf8 $S/build_site.py <site dir> [index template]
 - 全ページと表紙(`assets/index_template.html`)、`data/book.toc.json` を作る。各ページに、表示の設定、原文の表示切替、本全体の目次のサイドバー(見出しの検索・読んでいる節の強調)が付く。
 - **関門: 構造が保たれているか。** 図・表・注記・例題の題・箇条書きが原文と同じ数だけページにあるかを、数章で目視する(E091 では表と注記が分割で落ちていた)。
 - 依頼者が読むときは、非公開の Artifact にする(Artifact ツール、`files` に全ページと `images/`)。ページにライセンスと「共有しない」旨を出す(`book.json` の license)。
+  - Artifact は1版あたり512ファイルまで。図が多い本(PDF から作ると数百枚)は `python -I $S/inline_images.py <site dir> <out dir>` で図をページに埋め込み、ページだけを送る。
 
 ## 5. 記録する
 
