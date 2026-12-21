@@ -170,6 +170,8 @@ def cmd_render(a):
             out.append("#" * (u["level"] or 2) + " " + ja)
         elif u["kind"] == "code":
             out.append("```\n" + u["text"] + "\n```")
+        elif u["kind"] == "image":
+            continue
         elif u["kind"] == "footnote":
             out.append(f"[^{u.get('footnote')}]: {ja}")
         elif u["kind"] in ("quote", "attribution"):
@@ -221,6 +223,8 @@ def cmd_html(a):
             body = f"<h{lv} class=u>{md_inline(ja)}</h{lv}>"
         elif k == "code":
             parts.append(f"<pre>{html.escape(u['text'])}</pre>"); continue
+        elif k == "image":
+            continue
         elif k == "footnote":
             n = u.get("footnote")
             body = f"<p class='u fn' id='fn{n}'>{n}. {md_inline(ja)}</p>"

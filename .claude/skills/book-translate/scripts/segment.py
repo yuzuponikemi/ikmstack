@@ -9,6 +9,7 @@ Each line: {"id","kind","level","text","translate"}
 - text is lightweight Markdown: *em*, `code`, [link](href), footnote refs as [^N].
 - index-term anchors are dropped.
 - code blocks are kept verbatim with translate=false.
+- a <figure> with an <img> but no caption becomes kind "image" (text "", translate=false).
 """
 from __future__ import annotations
 
@@ -84,6 +85,9 @@ class Seg(HTMLParser):
         if text or self.cur["kind"] == "cell":   # empty table cells are kept so the grid survives
             self.cur["text"] = text
             self.blocks.append(self.cur)
+            for c in self.cur["ctx"]:
+                if c["t"] == "figure":
+                    c["used"] = True
         self.cur, self.buf = None, []
 
     # -- parser hooks
@@ -110,7 +114,9 @@ class Seg(HTMLParser):
         if tag == "img":
             for c in reversed(self.cstack):
                 if c["t"] == "figure":
-                    c["img"] = a.get("src"); c["alt"] = a.get("alt"); break
+                    c["img"] = a.get("src"); c["alt"] = a.get("alt")
+                    if a.get("width"): c["w"] = a.get("width")
+                    break
         if tag == "div" and dt == "footnotes":
             self.in_footnotes = True
         if tag == "blockquote":
@@ -165,6 +171,11 @@ class Seg(HTMLParser):
         if tag in self.CONTAINERS and self.cstack and self.cstack[-1]["t"] == tag:
             if self.cur is not None and tag in ("li", "figure", "aside", "blockquote", "tr", "table", "div"):
                 self._end_block()
+            c = self.cstack[-1]
+            if tag == "figure" and c.get("img") and not c.get("used"):
+                # a figure with an image but no caption (e.g. a display equation cut out of a PDF):
+                # keep it as an untranslated image unit so the page still shows it
+                self.blocks.append({"kind": "image", "level": None, "fid": None, "text": "", "ctx": self._ctx()})
             self.cstack.pop()
         if tag in BLOCK_TAGS:
             if self.cur is not None and BLOCK_TAGS[tag] in (self.cur["kind"], "para", "item", "heading", "caption", "code", "term", "cell") :
@@ -216,7 +227,8 @@ def main():
         else:
             n += 1
             uid = f"{args.prefix}-{n:03d}"
-        rec = {"id": uid, "kind": b["kind"], "level": b["level"], "text": b["text"], "translate": b["kind"] != "code" and b["text"] != ""}
+        rec = {"id": uid, "kind": b["kind"], "level": b["level"], "text": b["text"],
+               "translate": b["kind"] not in ("code", "image") and b["text"] != ""}
         if b.get("th"):
             rec["th"] = True
         if b["kind"] == "footnote" and b.get("fid"):
@@ -227,6 +239,7 @@ def main():
             d = {"t": c["t"], "id": c["id"]}
             if c.get("dt"): d["dt"] = c["dt"]
             if c.get("img"): d["img"] = c["img"]; d["alt"] = c.get("alt")
+            if c.get("w"): d["w"] = c["w"]
             ctx.append(d)
         if ctx:
             rec["ctx"] = ctx
