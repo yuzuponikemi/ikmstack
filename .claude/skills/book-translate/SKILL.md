@@ -5,7 +5,7 @@ description: Translate a whole English technical book into readable Japanese for
 
 # book-translate — 英語の技術書を全文和訳して読む用ページにする
 
-E091(SWE book 全28ページ、約20万語)で作った手順。**訳文は依頼者の自分専用**で、git・共有 Drive・公開の場に置かない。
+E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF しか無い教科書(Lee & Seshia、約14万語)で、PDF 変換を足した。**訳文は依頼者の自分専用**で、git・共有 Drive・公開の場に置かない。
 
 設計の根拠: 一度に訳しすぎると訳抜けが増える → 約4,500語ずつに割る。推敲は読みやすさを上げるが、意味の誤りを入れることがある → 推敲は1回にし、推敲前後の差分を原文と照らす役を別に置く。並列に訳すと章の中の初出を各担当が判断できない → 統合段でスクリプトが揃える。
 (根拠の記録: ikmnote `experiments/E091_book-translation-pipeline/` の R001〜R004)
@@ -16,7 +16,13 @@ E091(SWE book 全28ページ、約20万語)で作った手順。**訳文は依�
    公式の日本語版があれば伝える(買う方が早いことがある)。
 2. **作業ディレクトリ `<W>`** を決める。訳文が入るので、git 管理外の場所にする(実験の `data/` など、.gitignore 済みの場所)。
 3. **入力の形**を確かめる。`segment.py` は HTMLBook(`data-type="chapter"`・`sect1`… の O'Reilly Web 版)を読む。
-   ほかの形式なら、同じ JSONL(下記)を出す変換を先に書く。
+   - **LaTeX で組んだ PDF しか無い**(大学の教科書の無料公開版など)なら `scripts/pdf2htmlbook.py`(要 `pip install pymupdf`)で
+     章ごとの HTML と画像にする。`--toc` で PDF のしおりを見て、章のページ範囲 `plan.json` を書いてから
+     `python -I -X utf8 $S/pdf2htmlbook.py book.pdf data/src --plan plan.json`。
+     図と別行立ての数式は**切り抜き画像**(訳さない。本文の文字と同じ大きさで表示)、本文中の数式は `` `…` ``(そのまま残す)になる。
+     変換後に、PDF の「Figure N.M:」の数と `<figcaption>` の数を章ごとに突き合わせ、数章を英語のまま描画して目視する(下の §4 と同じ関門)。
+     フォント名(本文・数式・図中の文字)と囲みの塗り色は本ごとに違うので、冒頭の定数を本に合わせる。
+   - ほかの形式なら、同じ JSONL(下記)を出す変換を先に書く。
 4. 費用の目安を伝える。約19万語で サブエージェント168体・約1,300万トークン・約27分(E091)。
 
 以下 `S=<このスキル>/scripts`、`BR=<このスキル>/briefs`。Python は `python -I -X utf8`(-I は PYTHONIOENCODING を無視するので -X utf8 が要る)。
@@ -26,6 +32,7 @@ E091(SWE book 全28ページ、約20万語)で作った手順。**訳文は依�
 - 各章の HTML を `<W>/data/src/<ch>.html`、図を `<W>/data/src/images/` に置く(`<ch>` は `foreword`・`pr01`・`ch01`… のような ID)。
 - 分割: `python -I -X utf8 $S/segment.py data/src/<ch>.html data/<ch>.src.jsonl --prefix <ch>`
   - 1行1単位 `{"id","kind","level","text","translate","ctx"}`。`ctx` は構造(箇条書き・表・注記・図など)で、ページの組み直しに使う。
+    説明文の無い図(PDF から切り抜いた数式など)は `kind: "image"`(訳さない単位)になる。
   - 分割をやり直すときは `--keep-ids data/<ch>.src.old.jsonl` で既存の単位 ID を保つ(訳文の対応が崩れない)。
 - 節ごとの束: `python -I -X utf8 $S/tx.py batch data/<ch>.src.jsonl data/<ch>.batches.json`
 - 担当: `python -I -X utf8 $S/make_assign.py <ch> --target 4500` → `data/<ch>.assign_<k>.json`(`ids` が担当範囲の正本)

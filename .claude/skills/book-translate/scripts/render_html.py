@@ -73,6 +73,7 @@ figure{margin:2rem 0}
 .tbl caption{caption-side:top;text-align:left;font-size:.85rem;color:var(--muted);padding-bottom:.5rem}
 .tbl .en{font-size:.8rem}
 figure img{display:block;width:100%;height:auto;border-radius:4px;background:#fff}
+figure img[width]{width:auto;max-width:100%;margin:0 auto}
 figcaption{font-family:var(--sans);font-size:.85rem;color:var(--muted);margin-top:.5rem;text-indent:0}
 pre{background:var(--code);padding:1rem;border-radius:6px;overflow-x:auto;font-family:var(--mono);font-size:.82rem;line-height:1.6;margin:1.2rem 0}
 code{font-family:var(--mono);font-size:.88em}
@@ -191,7 +192,8 @@ def main():
             t, opener = tag_open(c["t"], c)
             body.append(opener); open_stack.append((c["t"] if t != "epigraph" else "epigraph", c["id"]))
             if c["t"] == "figure" and c.get("img"):
-                body.append(f'<img src="{html.escape(c["img"])}" alt="{html.escape(c.get("alt") or "")}" loading="lazy">')
+                w = f' width="{int(c["w"])}"' if str(c.get("w") or "").isdigit() else ""
+                body.append(f'<img src="{html.escape(c["img"])}" alt="{html.escape(c.get("alt") or "")}"{w} loading="lazy">')
         en = f'<div class="en" lang="en">{en_inline(u["text"])}</div>'
         if k == "heading":
             in_aside = any(c["t"] == "aside" for c in ctx)
@@ -208,6 +210,8 @@ def main():
                 body.append(f'<h{lv} id="{u["id"]}" class="blk" tabindex="0">{inline(ja)}</h{lv}>{en}')
         elif k == "code":
             body.append(f"<pre>{html.escape(u['text'])}</pre>")
+        elif k == "image":
+            pass          # the <img> was written when its figure opened
         elif k == "cell":
             tg = "th" if u.get("th") else "td"
             body.append(f'<{tg}><div class="blk" tabindex="0">{inline(ja)}</div>{en}</{tg}>' if u["text"] else f"<{tg}></{tg}>")
