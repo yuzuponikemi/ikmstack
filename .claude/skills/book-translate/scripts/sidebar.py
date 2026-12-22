@@ -1,6 +1,7 @@
 """Docs-style sidebar for the reading pages: the whole book's table of contents (parts, chapters,
 and every chapter's h2/h3 headings), the current chapter expanded, scroll-spy highlighting of the
-section being read, and a heading search box. Fixed on wide screens; a drawer (☰) on narrow ones.
+section being read, and a heading search box. Fixed on wide screens (1100px+); between 700 and 1100px the drawer (☰) opens beside the text and stays
+open while you pick headings; below 700px it covers the text and closes on a pick.
 
 render_html.py imports this (by file path, since it runs under python -I).
 toc: list of {"type": "part", "title"} | {"type": "ch", "c", "href", "no", "title", "heads": [{"id","lv","t"}]}
@@ -42,6 +43,7 @@ CSS = r"""
 .side .none{padding:.5rem .3rem;color:var(--muted)}
 .side-btn{font:inherit;cursor:pointer;background:none;border:1px solid var(--rule);border-radius:5px;color:var(--ink);padding:.1rem .55rem}
 main h1,main h2,main h3,main h4{scroll-margin-top:3.6rem}
+@media (min-width:700px) and (max-width:1099.98px){body.side-open{padding-left:17.5rem}.side-open .scrim{display:none!important}}
 @media (min-width:1100px){body{padding-left:17.5rem}.side{transform:none;transition:none}.side-btn,.side-x,.scrim{display:none!important}}
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
 """
@@ -49,12 +51,17 @@ main h1,main h2,main h3,main h4{scroll-margin-top:3.6rem}
 JS = r"""
 (()=>{
 const b=document.body, side=document.getElementById('side'), list=side.querySelector('.side-l');
-const open=()=>{b.classList.add('side-open');side.querySelector('.side-q').focus({preventScroll:true})};
-const close=()=>b.classList.remove('side-open');
+// 700px and up: the opened drawer sits beside the text and stays open (also on the next page);
+// below that it covers the text, so it closes when a heading is chosen.
+const wide=()=>matchMedia('(min-width:700px)').matches;
+const keep=v=>{try{v?sessionStorage.setItem('sideOpen','1'):sessionStorage.removeItem('sideOpen')}catch(e){}};
+const open=()=>{b.classList.add('side-open');keep(1);side.querySelector('.side-q').focus({preventScroll:true})};
+const close=()=>{b.classList.remove('side-open');keep(0)};
+try{if(wide()&&sessionStorage.getItem('sideOpen'))b.classList.add('side-open')}catch(e){}
 document.querySelector('.side-btn').addEventListener('click',open);
 document.querySelectorAll('.scrim,.side-x').forEach(x=>x.addEventListener('click',close));
 addEventListener('keydown',e=>{if(e.key==='Escape')close()});
-side.addEventListener('click',e=>{if(e.target.closest('li a'))close()});
+side.addEventListener('click',e=>{if(e.target.closest('li a')&&!wide())close()});
 const center=el=>{list.scrollTop=el.offsetTop-list.clientHeight/3};
 const cur=side.querySelector('details.cur'); if(cur)list.scrollTop=cur.offsetTop-8;
 // scroll spy over this chapter's headings
