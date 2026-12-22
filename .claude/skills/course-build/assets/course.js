@@ -1,11 +1,12 @@
 // Shared runtime for course-build chapters: top bar, in-page TOC, prev/next pager, small helpers,
-// and reader controls (page / figure text size, figure width on phones).
+// and reader controls (page / figure text size, figure width on phones, quiz progress, hub progress).
 // Course-specific data lives in course-config.js, which must be
 // loaded (with `defer`) BEFORE this file and set window.COURSE = { title, hub, chapters: [[id, title, href], ...] }.
-// Optional COURSE fields: storagePrefix (localStorage key prefix), pageScale (default page text scale, 0.85).
-// Each chapter page sets <body data-ch="Cxx">; the hub sets data-ch="HUB" and gets the page text stepper
-// in its #hub-status-bar. Hrefs in COURSE are relative to chapters/.
-// Reader preferences are kept in localStorage only (per browser); every access is guarded.
+// Optional COURSE fields: storagePrefix (localStorage key prefix), pageScale (default page text scale, 0.85),
+// quizCounts / labCounts ({ C01: n }) for the hub before a chapter has been opened.
+// Each chapter page sets <body data-ch="Cxx">; the hub sets data-ch="HUB" and calls TC.renderHub() (cards, progress and
+// the page text stepper in #hub-status-bar); a hub that renders its own cards still gets the stepper. Hrefs in COURSE are relative to chapters/.
+// Reader preferences and quiz marks are kept in localStorage only (per browser); every access is guarded.
 (function () {
   const COURSE = window.COURSE || { title: "Course", hub: "../index.html", chapters: [] };
   // Planned chapters (4th element "todo") are listed on the hub but excluded from navigation.
@@ -24,6 +25,23 @@
     del(k) { try { localStorage.removeItem(PREFIX + k); } catch (_) {} },
   };
   TC.store = store;
+
+  // Quiz progress per chapter: { [question number]: "done" | "rev" }. The question count is
+  // remembered when a chapter is opened so the hub can show progress without quizCounts.
+  TC.quizStore = {
+    getChapter(chId) { try { return JSON.parse(store.get("q_" + chId) || "{}"); } catch (_) { return {}; } },
+    setQuestion(chId, q, state) {
+      const cur = TC.quizStore.getChapter(chId);
+      if (!state) delete cur[q]; else cur[q] = state;
+      store.set("q_" + chId, JSON.stringify(cur));
+      return cur;
+    },
+    getSummary(chId) {
+      const vals = Object.values(TC.quizStore.getChapter(chId));
+      const total = (COURSE.quizCounts && COURSE.quizCounts[chId]) || parseInt(store.get("qn_" + chId), 10) || 0;
+      return { done: vals.filter((v) => v === "done").length, rev: vals.filter((v) => v === "rev").length, total };
+    },
+  };
 
   // Text size: page text (rem-based, scales the root font size) and text inside figures / canvases.
   const DEFAULT_PAGE_SCALE = COURSE.pageScale || 0.85;
@@ -163,6 +181,52 @@
     return true;
   };
 
+  // Quiz (<ol class="quiz">): "理解した / 要復習" marks per question and a filter bar.
+  function initQuizTracker(chId) {
+    const ol = document.querySelector("ol.quiz");
+    if (!ol) return;
+    const items = [...ol.querySelectorAll(":scope > li")];
+    if (!items.length) return;
+    store.set("qn_" + chId, String(items.length));
+    const bar = document.createElement("div");
+    bar.className = "quiz-toolbar";
+    bar.innerHTML = `<div class="quiz-stats"></div><div class="seg">` +
+      `<button type="button" data-v="all" aria-pressed="true">すべて (${items.length})</button>` +
+      `<button type="button" data-v="rev" aria-pressed="false">★ 要復習のみ</button>` +
+      `<button type="button" data-v="todo" aria-pressed="false">未完了のみ</button></div>`;
+    ol.parentNode.insertBefore(bar, ol);
+    let filter = "all";
+    function refresh() {
+      const map = TC.quizStore.getChapter(chId);
+      let done = 0, rev = 0, shown = 0;
+      items.forEach((li, i) => {
+        const st = map[String(i + 1)] || "";
+        if (st === "done") done++;
+        if (st === "rev") rev++;
+        if (st) li.setAttribute("data-qstate", st); else li.removeAttribute("data-qstate");
+        li.querySelectorAll(".q-btn").forEach((b) => { b.className = "q-btn" + (st === b.dataset.act ? " on-" + st : ""); });
+        const show = filter === "all" || (filter === "rev" && st === "rev") || (filter === "todo" && st !== "done");
+        li.hidden = !show;
+        if (show) shown++;
+      });
+      bar.querySelector(".quiz-stats").innerHTML = `学習記録: <b class="ok">✓ 理解した ${done}</b> · <b class="rv">★ 要復習 ${rev}</b> / 全 ${items.length} 問` +
+        (filter !== "all" ? `（表示中 ${shown} 問）` : "");
+    }
+    items.forEach((li, i) => {
+      const q = String(i + 1);
+      const act = document.createElement("div");
+      act.className = "quiz-actions";
+      act.innerHTML = `<button type="button" class="q-btn" data-act="done">✓ 理解した</button><button type="button" class="q-btn" data-act="rev">★ 要復習</button>`;
+      act.querySelectorAll(".q-btn").forEach((b) => b.addEventListener("click", () => {
+        const cur = TC.quizStore.getChapter(chId)[q];
+        TC.quizStore.setQuestion(chId, q, cur === b.dataset.act ? null : b.dataset.act);
+        refresh();
+      }));
+      li.appendChild(act);
+    });
+    TC.seg(bar.querySelector(".seg"), (v) => { filter = v; refresh(); });
+  }
+
   // Wide SVG figures (viewBox width >= 500): width mode on phones and a figure-text stepper;
   // LAB headers get the same stepper (it scales canvas text through TC.canvas).
   function enhanceFigures() {
@@ -214,7 +278,36 @@
     window.addEventListener("resize", scaleSvgText);
   }
 
-  // Hub: the page text stepper goes into the status bar (#hub-status-bar); the hub's own script renders the cards.
+  // Hub: chapter cards with quiz progress, and a status bar (#hub-status-bar) with overall progress
+  // and the page text stepper. Called from the hub page's own script.
+  TC.renderHub = function () {
+    const sum = COURSE.summaries || {}, labN = COURSE.labCounts || {};
+    let tq = 0, td = 0, tr = 0;
+    const cards = document.getElementById("hub-cards");
+    if (cards) cards.innerHTML = COURSE.chapters.map((c) => {
+      const id = c[0], todo = c[3] === "todo";
+      const href = c[2].replace(/^(?!\.\.\/|https?:)/, "chapters/").replace(/^\.\.\//, "");
+      const q = todo ? { done: 0, rev: 0, total: 0 } : TC.quizStore.getSummary(id);
+      tq += q.total; td += q.done; tr += q.rev;
+      let prog = "";
+      if (q.total > 0) {
+        const pd = Math.round(q.done / q.total * 100), pr = Math.round(q.rev / q.total * 100);
+        prog = `<div class="card-prog"><span>${labN[id] ? "LAB " + labN[id] + " · " : ""}問題 ✓${q.done}/${q.total}${q.rev ? ` (★${q.rev})` : ""}</span><span>${pd}%</span></div>` +
+          `<div class="card-pbar"><div class="p-done" style="width:${pd}%"></div><div class="p-rev" style="width:${pr}%"></div></div>`;
+      }
+      return `<a class="${todo ? "todo" : ""}" href="${href}"><span class="id">${id}${todo ? " · 未作成" : ""}</span><b>${c[1]}</b><p>${sum[id] || ""}</p>${prog}</a>`;
+    }).join("");
+    const bar = document.getElementById("hub-status-bar");
+    if (bar) {
+      bar.innerHTML = `<div><b>学習進捗:</b> 確認問題 <span class="mono">✓ ${td} / ${tq} 問</span>` +
+        (tr ? ` <span class="mono" style="color:var(--warn)">(★ 要復習 ${tr})</span>` : "") +
+        (tq ? "" : ` <span class="muted small">（章を開くと問題数が入ります）</span>`) +
+        `</div><div class="hub-bar-actions"></div>`;
+      bar.querySelector(".hub-bar-actions").appendChild(TC.fontCtrl.createStepper("page"));
+    }
+  };
+
+  // Hubs that render their own cards (older courses) still get the page text stepper in #hub-status-bar.
   TC.mountHubStepper = function () {
     const bar = document.getElementById("hub-status-bar");
     if (!bar || bar.querySelector('[data-fctrl="page"]')) return;
@@ -299,5 +392,6 @@
     wrap.appendChild(pager);
 
     enhanceFigures();
+    if (idx >= 0) initQuizTracker(id);
   });
 })();
