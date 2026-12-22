@@ -132,6 +132,18 @@ cd <ノート> && git config --bool ikmstack.autopush true
 衝突リスクより分岐を防ぐ利得が上回る。**ハーネス側は既定のまま無効にしておく**
 —— ハーネスの変更は全マシン・全ノートへ即座に波及するので、push は意図的に行う。
 
+### ④ メタ層の PR は出したら即マージする
+
+ハーネス(ikmstack)と記録層(ノート repo)は、作業ブランチで push して PR を出し、
+**本人の確認を待たずにそのまま main にマージする**(merge commit)。main に直接 push はしない
+—— 履歴と差分を PR に残すため。マージの条件はコミット前の関門(`.githooks/pre-commit`)が
+通っていること。ブランチ + PR を「承認待ち」にしないのは、メタ層には本人以外の承認者が居らず、
+Draft PR が溜まるだけで `/lab-log` などの着地点が分散するから(③ の自動 push と同じ理屈)。
+
+- 両方を変えた変更は **ハーネスを先に**マージする(地図が存在しない skill を指す時間を作らない)
+- **対象外**: プロダクト repo と公開サイト(homupe)は通常どおり本人の判断を待つ
+- 正本: ノート repo の `decisions/merge-policy-meta-repos.md`
+
 ### 生成物はマージせず再生成する
 
 `experiments/INDEX.md` は `tools/report_meta.py` が全実験の `REPORT.md` から
