@@ -30,16 +30,15 @@ cd "$(python3 "$(cat ~/.ikmstack/install-path)/tools/sidecar.py" notebook)"
 
 ## 手順
 
-1. **実験IDを採番する(コピーより先)** — 採番済みの最大番号を見て +1 する:
+1. **実験IDを採番する(コピーより先)** — 手元と origin の両方を見て、最大 + 1 を出す:
    ```bash
-   ls -d experiments/E* 2>/dev/null | sort
+   python3 tools/exp_id.py next      # git fetch → 手元 experiments/ ∪ origin の tree の最大+1
    ```
-   「直前に見た実験の次だから E010」と機械的に決めない。**並行セッションが先に採番している
-   ことがある**(実際に E010 を二重採番し、事後に E011 へ改番して復旧した)。
-   `experiments/INDEX.md` は commit 済みの `REPORT.md` から生成されるので採番直後の実験は
-   載らない — **ディレクトリ一覧が採番済みの真実**。
+   手元の `ls` だけで決めない。**別マシンや並行セッションが先に採番して push していることがある**
+   (E070・E079 が origin の別の実験と衝突した)。既存の衝突があれば stderr に出るので、
+   見えたら本人に伝える(`python3 tools/exp_id.py check` で一覧)。
    正本: AGENTS.md「実験 ID と 命名規約」
-   <!-- policy:experiment-id-numbering@df108c26 -->
+   <!-- policy:experiment-id-numbering@37349ed1 -->
    - フォーマットはデフォルトで `E###` (例: `E001_stage-tension`)。日付は付けない。
 2. `experiments/_template/` を `experiments/<実験ID>_<topic>/` にコピー。
    **`experiments/_template` はハーネスへの symlink なので、必ず `-L` を付ける**:

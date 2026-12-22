@@ -107,6 +107,7 @@ INDEX/図リンクの pre-commit フックはそのまま動く。
 <!-- policy:kb-promotion@d1b964ea -->
 | `/exp-deck` | レポートから共有用スライド（.pptx）を生成 |
 | `/exp-artifact` | レポートを読み物 HTML 記事にして Artifact で公開（リンクで渡す） |
+| `/exp-blog` | 実験を公開ブログ（homupe）の記事にして main に公開（公開可否の判定と数値照合つき） |
 | `/regen-outputs` | 図・自動レポートをローカル再生成（図は git に入れない） |
 | `/report-checksum` | レポート1本の数値と図の計算過程を独立再計算で検算（左右2ペイン HTML） |
 | `/readability-review` | そのレポート1本だけで読めるか（自走性）を隔離レビューで検査 |
@@ -114,12 +115,13 @@ INDEX/図リンクの pre-commit フックはそのまま動く。
 | `/runbook-review` | Runbook が「知らない人でも実行できる」原子性を満たすか関門にする |
 | `/pr-review-doc` | 実装 PR を図解 HTML のレビューガイドにする（読者レベル較正あり） |
 | `/course-build` | 知識体系を章別インタラクティブ HTML 学習コースに仕立てる（企画相談→一次資料→章仕様の関門→並行執筆→独立レビュー） |
+| `/lib-search` | 本のリストを文京区立図書館の蔵書検索に当て、邦訳・所蔵館・在架を表にする（読み取り専用） |
 | `/harness-edit` | ハーネス自身（skill・AGENTS・conventions）を正本/写しの規律で改訂する |
 
 agent：`dr-verifier`（主張を独立検証、`/dr-audit` が使う）。
 
 **どこで起動しても正しい場所に着地する**（[記録のルーティング規約](docs/conventions/record-routing.md)）：
-実験系（`/exp-new` `/exp-report` `/exp-checkpoint` `/exp-deck` `/exp-artifact` `/regen-outputs`）は
+実験系（`/exp-new` `/exp-report` `/exp-checkpoint` `/exp-deck` `/exp-artifact` `/exp-blog` `/regen-outputs`）は
 起動元がどこでも**ノート根**で動く（プロダクト repo に `experiments/` を作らない）。
 `/lab-log` だけは起動元に紐づけ、プロダクト repo なら `sidecar/<slug>/logs/` に集約する。
 
@@ -156,7 +158,9 @@ tools/                            report_meta.py / check_report_figures.py /
                                   log_draft.py / retractions.py / synthesis_*.py /
                                   index_html.py / report_readview.py（読みビュー。
                                   調査台帳が隣にあれば claim/問い/出典を
-                                  ホバーで確かめられる形で重ねる）
+                                  ホバーで確かめられる形で重ねる）/
+                                  jobtrail.py（会社の公開求人を Wayback・Common Crawl
+                                  の全時点から時系列にする。会社調査の材料）
 docs/conventions/                 reporting / figures-regen / repository-rules /
                                   record-routing（どこで起動しても正しく着地する規約）/
                                   policy-map + policy-registry.json（1ルール=1正本）

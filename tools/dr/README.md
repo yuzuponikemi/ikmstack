@@ -49,13 +49,34 @@
 |---|---|---|
 | `validate_ledger.py` | 主張台帳 `claims.jsonl` のスキーマ・必須列・enum を検証 | stdlib のみ |
 | `numeric_compare.py` | 派生値の決定論 recompute(`derivation.vars`+`formula` を評価、丸め考慮で照合) | stdlib のみ |
-| `ledger_to_prose_check.py` | 散文↔台帳の追跡(参照の実在・検証済み・**数値ドリフト**・citation_error_rate)。数値ドリフトは**マーカと同じ文・同じ箇条書き項目・同じ表セル**の中だけを見る(境目を越えた数値は拾わない) | stdlib のみ |
+| `ledger_to_prose_check.py` | 散文↔台帳の追跡(参照の実在・検証済み・**数値ドリフト**・citation_error_rate)。数値ドリフトは**マーカと同じ文・同じ箇条書き項目・同じ表セル**の中だけを見る(境目を越えた数値は拾わない)。`--disclose` で今の ERROR を散文末尾の「未照合の食い違い」生成ブロックに書き込むと、明記済みの ERROR は通す(コミットを止めない。明記の無い ERROR だけ止める) | stdlib のみ |
 | `sampling_select.py` | リスク加重サンプリング(判断駆動=全数 / 補足=Z1.4 抜き取り選定) | stdlib のみ |
 | `dr_gate.py` | 受入ゲート(手動): 判断駆動主張が全数 verified か / 不良率 / 引用整合 | stdlib のみ |
 | `pdf_fetch.py` | 出典 PDF を落とし、頁数・sha256 と**読むべきページ窓の当たり**を出す(検証者が Read で読むための下ごしらえ。抽出テキストは判定根拠にしない) | stdlib のみ |
 | `validate_research.py` | 調査の2台帳(`questions.jsonl` / `sources.jsonl`)のスキーマ検証 | stdlib のみ |
 | `dr_coverage.py` | 網羅ゲート: 書かなかったことの穴(K1〜K5)。規約は docs/conventions/research.md | stdlib のみ |
 | `dr_outline.py` | 台帳から散文の骨組みを生成(判断はしない) | stdlib のみ |
+| `fro_check.py` | 事実→推論→意見(F/R/O)形式の検査: 推論の〔〕の本数を出典を畳んで再計算、並べただけの反証、台帳の stance との食い違い。GRADE 型の〔〕(出発点 − 理由つきの格下げ = 確度)の計算・宣言漏れ・述語と確度の対応(G1〜G4)。推論の行が0件なら FAIL。規約は docs/conventions/research.md | stdlib のみ |
+| `test_fro_check.py` | 回帰テスト: fro_check.py | stdlib のみ |
+| `test_fail_closed.py` | 回帰テスト: 各ゲートが「何も確かめていない」状態で合格を返さないこと | stdlib のみ |
+
+## 設計原則: fail-closed(0件で合格させない)
+
+検査対象が0件のとき、ゲートは**合格ではなく差し戻し**を返す。何も照合していない
+「OK」は、内部とつながっていない自己報告と同じで、合格に見えるぶん有害。
+
+- `ledger_to_prose_check.py` — 台帳に判断駆動の主張があるのに散文のマーカが0件なら **E0**。
+  マーカの ID 形式は決め打ちしない(`(claim:…)` の中身は何でも受け、台帳に無ければ E1)。
+  バッククォートで囲んだマーカ(`` `(claim:c004)` ``)は拾い、コード例の中のマーカ状文字列と
+  仮 ID(`cNNN` など)は数えない。
+- `dr_gate.py` — 判断駆動が0件の台帳(空・risk の付け忘れ)は受入不可。
+- `dr_coverage.py` — 決着対象の下位問いが0件(空・全 exploratory)なら受入不可。
+- `numeric_compare.py` — 件数を必ず出す。derived 0件は `[--]`、SKIP があれば `[WARN]`。
+  「全 derived 一致」とは書かない。
+
+発端: E048(2026-11-29)。並行収集で claim_id を `cA001` 形式にしたら、照合の正規表現が
+`c\d+` 決め打ちで1件も拾わず、照合0件のまま `[OK]` を返していた。
+新しいゲートを足すときも、**対象0件のテスト**を `test_fail_closed.py` に1つ足すこと。
 
 スキーマ定義は [`claims_schema.md`](claims_schema.md)。
 

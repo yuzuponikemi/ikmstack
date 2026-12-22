@@ -6,7 +6,7 @@
 1. `<COURSE>/COURSE-BRIEF.md`(方針の正本。§1 読者と到達点、§3 材料、§4 章立て、§7 決定事項)
 2. `<COURSE>/authoring/CHAPTER-SPEC.md`(章執筆仕様。全要素が必須。**§2.5 記法と組版**と末尾の「このコース固有の追加」を特に)
 3. `authoring/sources/S4_*.md`(実例の台帳と注意点)、`S2_notation-and-conventions.md`(記法の約束・台帳)、`S1`・`S3`(試験範囲と問われ方)
-4. 雛形 `chapters/_template.html`、`assets/course.js`(TC.canvas / TC.range / TC.seg / TC.rng / TC.randn / TC.reducedMotion / TC.renderMath / TC.MATH_MACROS)
+4. 雛形 `chapters/_template.html`、`assets/course.js`(TC.canvas / TC.range / TC.seg / TC.rng / TC.randn / TC.reducedMotion / TC.renderMath / TC.MATH_MACROS。文字サイズ操作は course.js が付けるので、章の CSS は rem/em、canvas の文字は TC.canvas 後に px 指定 — chapter-spec §2)
 5. インタラクティブ図の作り込みの水準の参考: `<REFERENCE_CHAPTER>`(分類・ROC の操作図がある章など、作り込みの水準が分かるもの)
 
 ## 元資料の扱い

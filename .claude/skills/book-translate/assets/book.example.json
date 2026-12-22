@@ -1,0 +1,8 @@
+{
+  "title": "Software Engineering at Google 自分用和訳",
+  "license": "原文は CC BY-NC-ND 4.0。共有・公開しない",
+  "order": ["foreword", "pr01", "part1", "ch01", "part2", "ch02", "ch03"],
+  "parts": {"part1": "第I部 主題", "part2": "第II部 文化"},
+  "labels": {"foreword": "序文", "pr01": "はじめに"},
+  "unnumbered": []
+}

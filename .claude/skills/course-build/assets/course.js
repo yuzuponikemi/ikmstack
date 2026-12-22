@@ -4,7 +4,8 @@
 // loaded (with `defer`) BEFORE this file and set window.COURSE = { title, hub, chapters: [[id, title, href], ...] }.
 // Optional COURSE fields: storagePrefix (localStorage key prefix), pageScale (default page text scale, 0.85),
 // quizCounts / labCounts ({ C01: n }) for the hub before a chapter has been opened.
-// Each chapter page sets <body data-ch="Cxx">; the hub sets data-ch="HUB". Hrefs in COURSE are relative to chapters/.
+// Each chapter page sets <body data-ch="Cxx">; the hub sets data-ch="HUB" and calls TC.renderHub() (cards, progress and
+// the page text stepper in #hub-status-bar); a hub that renders its own cards still gets the stepper. Hrefs in COURSE are relative to chapters/.
 // Reader preferences and quiz marks are kept in localStorage only (per browser); every access is guarded.
 (function () {
   const COURSE = window.COURSE || { title: "Course", hub: "../index.html", chapters: [] };
@@ -306,11 +307,23 @@
     }
   };
 
+  // Hubs that render their own cards (older courses) still get the page text stepper in #hub-status-bar.
+  TC.mountHubStepper = function () {
+    const bar = document.getElementById("hub-status-bar");
+    if (!bar || bar.querySelector('[data-fctrl="page"]')) return;
+    let act = bar.querySelector(".hub-bar-actions");
+    if (!act) {
+      bar.insertAdjacentHTML("beforeend", `<span class="muted small">文字の大きさ（このコースの全ページで共通・この端末に保存）</span><div class="hub-bar-actions"></div>`);
+      act = bar.querySelector(".hub-bar-actions");
+    }
+    act.prepend(TC.fontCtrl.createStepper("page"));
+  };
+
   document.addEventListener("DOMContentLoaded", () => {
     TC.fontCtrl.setPageScale(TC.fontCtrl.getPageScale());
     TC.renderMath();
     const id = document.body.dataset.ch;
-    if (id === "HUB") return;
+    if (id === "HUB") { TC.mountHubStepper(); return; }
     const idx = CHAPTERS.findIndex((c) => c[0] === id);
     const wrap = document.querySelector(".wrap");
     if (!wrap) return;

@@ -42,6 +42,9 @@ DR="$(cat ~/.ikmstack/install-path)/tools/dr"
 3. **派生値と散文の検証**:
    - 派生値再計算: `python3 "$DR/numeric_compare.py" <台帳>`
    - 散文との整合: `python3 "$DR/ledger_to_prose_check.py" <散文> <台帳>`
+   - 散文に「未照合の食い違い」節(`--disclose` が書く生成ブロック)があれば、それが
+     この監査の作業リスト。1件ずつ判定して直し(誤検出なら書き方を直す)、最後に
+     `--disclose` を付けて再実行し、節を更新する(0件なら節は消える)。
 
 4. **受入ゲートによる判定 (必須)**:
    - `python3 "$DR/dr_gate.py" <台帳>` を実行し、PASS するまで修正と検証を繰り返します。

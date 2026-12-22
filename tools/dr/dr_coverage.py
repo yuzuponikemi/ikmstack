@@ -78,6 +78,10 @@ def run_gate(
     # --- K1: 決着の接地 ---
     lines.append("## K1 決着の接地(closed に判断駆動の主張があるか)")
     lines.append(f"  closed: {len(closed)} 件 / open+abandoned: {len(unresolved)} 件")
+    if not closed and not unresolved:
+        # fail-closed: 決着対象の問いが1件も無い台帳(空、または全 exploratory)は網羅を語れない
+        failed = True
+        lines.append("  [FAIL] 決着対象の下位問いが0件(空の台帳、または全て exploratory)")
     k1_bad = [q for q in closed if not [c for c in claims_of(q["question_id"])
                                         if c.get("risk") == "decision_driving"]]
     if k1_bad:

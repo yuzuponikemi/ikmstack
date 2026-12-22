@@ -42,6 +42,9 @@
 ### ステップ2: 判断駆動主張の独立検証 (`dr-verifier` の呼び出し)
 - 重要度が `risk=decision_driving` の主張について、独立検証サブエージェント `dr-verifier` を呼び出します。
 - **重要**: 独立性を担保するため、検証者には `claim_id`, `subject`, `attribute`, `value_raw`, `value_num`, `unit`, `source_url` **のみ**を渡し、執筆者の `verbatim_quote`（引用）や注記は渡しません。
+  例外として、台帳に `scope` / `design` / `flags` があれば**一緒に渡す**（これは検証の対象であって根拠ではない）。
+  検証者は範囲の限定の漏れ・値の誤り・研究デザイン・偏りの印を出典と照合し `scope_check` を返す。
+  `scope_check.resolved=false` の判断駆動が残ると受入ゲート R4 が FAIL する。
 - 返された検証結果 JSON (`verification`, `citation_axes`, `entity_check`) を台帳に書き戻します。
 - **`claim_type: inference` の主張は、出典の再取得ではなく「提示した事実から導けるか」を検証します。**
   検証者には推論の文面と、それが参照する**事実主張だけ**を渡し(執筆者の論証文は渡さない)、

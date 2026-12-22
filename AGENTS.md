@@ -72,12 +72,17 @@ AI コーディングエージェント向けのリポジトリ規約。
 
 - **実験 ID** = `E###_<topic-slug>`(ディレクトリ名。日付は付けない — 着手日は
   `PLAN.md` の日付・`MANIFEST.md` の記録日・`REPORT.md` の期間で追える)。デフォルトの Experiment ID プレフィックスは `E`（E001, E002, …）。
-  - **番号は採番済みの最大 + 1**。ID を決める前に `ls -d experiments/E*` で採番済みを
-    確認する(**テンプレをコピーする前に**。コピーしてからでは改番のやり直しになる)。
-    「直前に見た実験の次」で機械的に決めない — **並行セッションが先に採番していることがある**
-    (実際に E010 を二重に採番し、事後に E011 へ改番して復旧した)。
+  - **番号は「この checkout と origin の両方」で採番済みの最大 + 1**。ID を決める前に
+    `python3 tools/exp_id.py next` を回す(`git fetch` してから、手元の `experiments/` と
+    origin の tree の和集合で最大 + 1 を出す。**テンプレをコピーする前に**。コピーしてからでは
+    改番のやり直しになる)。
+    「直前に見た実験の次」や手元の `ls` だけで決めない — **並行セッションや別マシンが先に
+    採番していることがある**(実際に E010 を二重に採番し E011 へ改番した。2026-12 には
+    1台の PC が実験を push しないまま採番を続け、E070・E079 が origin の別の実験と衝突した)。
     `experiments/INDEX.md` は commit 済みの `REPORT.md` から生成されるので採番直後の実験は
-    載らない。**ディレクトリ一覧が採番済みの真実**。
+    載らない。**手元のディレクトリと origin の tree の和集合が採番済みの真実**。
+    衝突の一覧は `python3 tools/exp_id.py check`。新しい実験を commit するとき、
+    origin が同じ番号を別の実験に使っていれば pre-commit(`exp_id.py check --staged`)が止める。
 - **レポート ID** = `E###-R###`。`E###` は実験ID、`R###` は
   **その実験内で 1 から振る通し連番**(R001, R002, …)。改訂版は新 R 番号にせず
   `<元名>_rev.md` とし、原本を残す(exp-report 参照)。欠番・採番済みは
@@ -131,9 +136,21 @@ AI コーディングエージェント向けのリポジトリ規約。
 5. `REPORT.md` にフロントマターを書き、`python3 tools/report_meta.py` で `experiments/INDEX.md` を生成する
 6. **各セッション/検証の結末は一次記録 `reports/E###-R###_<YYYYMMDD>_<topic>.md`(フロントマター付き)に書き、`python3 tools/report_meta.py` で `reports/INDEX.md` を再生成する**
    (整合確認のみなら `python3 tools/report_meta.py --check`。pre-commit も同じ検査を回す)
+   INDEX に載る記録(`REPORT.md`・`reports/*.md`)は**同じコミットで `git add` する**。INDEX はディスクから
+   生成されるので、未追加の実験を抱えた PC で INDEX だけコミットすると行だけが他の PC に届く。`--check` はこれを止める
 7. 区切りで **`REPORT.md`(現状サマリ)を最新の結論に更新**する(覆った結論を残さない。`/exp-checkpoint`)。
    `MANIFEST.md` / `PLAN.md`(長期なら `DECISIONS.md` も)が現実とずれていないか確認する。
    確定した恒久知識は KB へ昇格する(`/kb-promote`。任意)
+8. **記録は区切りで commit して push する**。1台の PC にだけある記録は、ほかのマシンの
+   セッションから見えない(未 push のまま採番が進み、E070・E079 が衝突した)。
+   commit の前に origin を取り込み、**自分の作業で触ったファイルだけ**を commit する
+   (ほかのセッションの未 commit の作業を巻き込まない)。
+   セッション開始時に `tools/sync_status.py` が、origin との分岐・未 commit の量・origin に無い
+   実験・番号の衝突を知らせる(`.claude/settings.json` の SessionStart フック。`./setup` が
+   無いときだけ生成する。手で見るなら `python3 tools/sync_status.py`)
+9. **複数 PC では各 PC に常駐セッションを置き、全員が `ListAgents` に見えてから作業を始める**
+   (`tools/peer_gate.py` が PreToolUse で強制。設定は `.lab-config.json` の `resident_sessions`)。
+   正本: [docs/conventions/multi-pc.md](docs/conventions/multi-pc.md)
 
 ## 知見の昇格(tips → KB)
 

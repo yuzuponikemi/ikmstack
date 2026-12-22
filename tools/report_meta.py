@@ -49,6 +49,12 @@ INDEX の表は次のマーカ間だけを書き換える(凡例・散文は手�
 スキップは `WARN:` 行で必ず通知するが、**exit code は汚さない**。1 実験の不備で
 他の実験の INDEX 生成(= 他セッションの commit)まで止めないことが目的。
 ただし撤回リンク・語彙の違反だけは隔離せず exit code を汚す(下記 RetractionError)。
+
+未追加の記録(複数 PC 運用)
+--------------------------
+INDEX に載る REPORT.md / reports/*.md が git に入っていない(未 add)とき、--check は
+exit 1 にする(生成モードでは NOTE のみ)。INDEX の行だけが push され実体が他の PC に
+届かない事故を、コミットの時点で止めるため。詳細は check_untracked_records()。
 """
 from __future__ import annotations
 
@@ -403,6 +409,59 @@ def check_experiment_dirs(exp_dir: Path) -> list[str]:
     return errors
 
 
+def _git_tracked(root: Path) -> set[Path] | None:
+    """root 配下で git の index に載っているファイル(絶対パス)の集合。git 外なら None。
+
+    staged(git add 済み・未コミット)も含む。pre-commit の時点では「これからコミット
+    されるもの」がちょうどこの集合になる。
+    """
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-z", "--full-name", "--", "."],
+            cwd=root, capture_output=True, check=True,
+        ).stdout
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=root, capture_output=True, check=True, text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    base = Path(top).resolve()
+    return {(base / p).resolve() for p in out.decode("utf-8").split("\0") if p}
+
+
+def check_untracked_records(exp_dir: Path) -> list[str]:
+    """INDEX に載るのに git に入っていない記録(REPORT.md・reports/*.md)を列挙する。
+
+    INDEX はディスク上のファイルから生成されるが、push されるのは git に入れた
+    ファイルだけ。未追加の実験がある PC で INDEX を再生成してコミットすると、
+    **INDEX の行だけが他の PC に届き、実体が届かない**(他の PC の --check が
+    原因不明のまま落ちる)。複数 PC 運用で実際に起きた(E073〜E075, 2026-12)。
+    --check(pre-commit)ではこれをエラーにして、行と実体を同じコミットに揃えさせる。
+    """
+    tracked = _git_tracked(exp_dir)
+    if tracked is None:
+        return []  # git 管理外(selftest 等)では検査しない
+    candidates = [
+        p for p in sorted(exp_dir.glob("*/REPORT.md"))
+        if not p.parent.name.startswith(("_", "."))
+    ]
+    for reports_dir in sorted(exp_dir.glob("*/reports")):
+        if reports_dir.parent.name.startswith(("_", ".")):
+            continue
+        if not (reports_dir / "INDEX.md").exists():
+            continue  # reports/INDEX を持たない実験は表を作らない
+        candidates += sorted(
+            p for p in reports_dir.glob("*.md") if p.name != "INDEX.md"
+        )
+    return [
+        str(p) for p in candidates
+        if p.resolve() not in tracked and parse_frontmatter(p) is not None
+    ]
+
+
 def _as_ids(value) -> list[str]:
     """`corrects` / `superseded_by` の値を report_id のリストに正規化する。"""
     if not value:
@@ -513,6 +572,33 @@ def apply_block(index_path: Path, marker: str, table: list[str], check: bool) ->
     if not check:
         index_path.write_text(new_text, encoding="utf-8")
     return True
+
+
+_ROW_ID = re.compile(r"^\|\s*\[`([^`]+)`\]", re.M)
+
+
+def describe_drift(index_path: Path, marker: str, table: list[str]) -> list[str]:
+    """--check で INDEX がずれたとき、**どの行が**ずれたかを言う(原因の当たりを付けるため)。"""
+    text = index_path.read_text(encoding="utf-8")
+    start, end = f"<!-- gen:{marker}:start -->", f"<!-- gen:{marker}:end -->"
+    try:
+        old_block = text.split(start, 1)[1].split(end, 1)[0]
+    except IndexError:
+        return []
+    old_rows = {m.group(1): ln for ln in old_block.splitlines() for m in [_ROW_ID.match(ln)] if m}
+    new_rows = {m.group(1): ln for ln in table for m in [_ROW_ID.match(ln)] if m}
+    out = []
+    gone = sorted(set(old_rows) - set(new_rows))
+    added = sorted(set(new_rows) - set(old_rows))
+    changed = sorted(k for k in set(old_rows) & set(new_rows) if old_rows[k] != new_rows[k])
+    if gone:
+        out.append("INDEX にあるが手元に無い(または REPORT.md が読めない): " + ", ".join(gone)
+                   + "  → 別の PC が実体を push していない / pull 前 の可能性")
+    if added:
+        out.append("手元にあるが INDEX に無い: " + ", ".join(added) + "  → 再生成して git add")
+    if changed:
+        out.append("フロントマターと内容が違う行: " + ", ".join(changed))
+    return out
 
 
 # --- 自己検査(撤回ゲート) --------------------------------------------------
@@ -647,6 +733,7 @@ def main(argv: list[str]) -> int:
     # 0) 構造の検査。実験ディレクトリが symlink だと、そこへの書き込みが
     #    ハーネスのテンプレを壊すので、INDEX を触る前に止める。
     structural = check_experiment_dirs(exp_dir)
+    untracked = check_untracked_records(exp_dir)
 
     # 1) experiments/INDEX.md — 表の中身は実験ごとに skip 可。ここで致命的なのは
     #    INDEX.md 自体の構造不備(マーカ欠落)だけで、それは全実験に影響するので中断する。
@@ -654,9 +741,12 @@ def main(argv: list[str]) -> int:
     warnings += warns
     problems += probs
     top_index = exp_dir / "INDEX.md"
+    drift_notes: list[str] = []
     try:
         if apply_block(top_index, "experiments-index", table, args.check):
             changed.append(top_index)
+            if args.check:
+                drift_notes = describe_drift(top_index, "experiments-index", table)
     except MetaError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
@@ -708,11 +798,25 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
         return 1
 
+    if untracked:
+        head = "ERROR" if args.check else "NOTE"
+        stream = sys.stderr if args.check else sys.stdout
+        print(f"\n{head}: INDEX に載るのに git に入っていない記録があります"
+              "(このままコミットすると INDEX の行だけが他の PC に届く):", file=stream)
+        for u in untracked:
+            print(f"    {u}", file=stream)
+        print("    → git add で実体も同じコミットに含めてください"
+              "(ローカルだけに置くつもりなら experiments/ の外へ移す)。", file=stream)
+        if args.check:
+            return 1
+
     if args.check:
         if changed:
             print("\n--check: 以下の INDEX がフロントマターと不一致(再生成が必要):")
             for c in changed:
                 print(f"    {c}")
+            for d in drift_notes:
+                print(f"    - {d}")
             return 1
         print("--check: 全 INDEX がフロントマターと一致")
         return 0

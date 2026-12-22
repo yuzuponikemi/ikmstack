@@ -171,7 +171,7 @@ main{overflow-wrap:anywhere}
 .mu{font-family:KaTeX_Main,"Times New Roman",serif;font-style:normal}
 svg text.m{font-family:KaTeX_Math,"Times New Roman",serif;font-style:italic}
 
-/* --- reader controls (course.js): text size, figure width, quiz progress, hub progress --- */
+/* --- reader controls (course.js): page / figure text size, figure width, quiz progress, hub progress --- */
 .font-stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--surface);overflow:hidden;font-family:var(--f-mono);font-size:12px!important;line-height:1;height:28px;flex-shrink:0}
 .font-stepper button{font-family:var(--f-mono);font-size:12px!important;line-height:1;border:0;background:transparent;color:var(--fg);padding:0 7px;cursor:pointer;height:28px}
 .font-stepper button:hover{background:var(--accent-soft);color:var(--accent)}

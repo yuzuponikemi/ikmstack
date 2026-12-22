@@ -22,7 +22,7 @@ description: 任意の知識体系(自分たちの装置・システム・資格
 | `references/profiles/own-materials.md` | 一般知識(または装置・システム)を**自分たちの資料**(実データ・レポート・仕様書・論文の図)に紐づけて学ぶ枠 |
 | `references/brief-template.md` | 企画書 `COURSE-BRIEF.md` の雛形(手順 0 でユーザーと合意する内容) |
 | `references/writer-brief.md` / `reviewer-brief.md` | 執筆・査読エージェントへの共通指示の雛形(章固有の指示だけを足して渡す) |
-| `assets/` | `course.css` / `course.js`(設定駆動)/ `_template.html` / `hub-template.html` |
+| `assets/` | `course.css` / `course.js`(設定駆動。上部バー・章内の節ジャンプ・前後の章送りに加え、読者用の**文字サイズ操作**: 上部バーと入口の A−/A＋ で本文、図の上の A−/A＋ で図中文字。選択は localStorage に保存しコース内の全ページで共通)/ `_template.html` / `hub-template.html` |
 | `scripts/new_course.py` | コースのひな形を作る(既存ファイルは上書きしない) |
 | `scripts/check_chapter.py` | 静的関門(構成・問題数と区分・LAB 要素・id 重複・`node --check`・**記法**) |
 | `scripts/browser_check.mjs` | 実行時関門(Playwright。例外・360px 横溢れ・KaTeX エラー・スクリーンショット。`SECTIONS=1` で節ごとの画像) |

@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **19** / エージェント **1** / 規約ルール **21**(うち実行時強制 10) / pre-commit 関門 **7** / tools **23**
+スキル **22** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **27**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -103,9 +103,10 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | 2 | `python3 tools/check_report_figures.py --check` | 図リンクが再生成出力先(_generated/ 等の gitignored)を指すか検査(三大原則#1 R3)。 |
 | 3 | `python3 tools/dr/dr_gate_precommit.py` | 実験ごと opt-in の dr-audit 軽量ゲート(.dr-gate マーカのある実験だけ)。 |
 | 4 | `python3 tools/check_untraceable_numbers.py` | 実験ごと opt-in の「追跡できない数値」リンタ(.numbers-gate のある実験だけ)。 |
-| 5 | `python3 tools/policy_gate.py` | 規約の正本と写しのドリフト検査(1ルール=1正本+ピン留め)。 |
-| 6 | `python3 tools/harness_map.py --check` | ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。 |
-| 7 | `python3 tools/notebook_map.py` | ② 記録層の地図に手書きされた skill 一覧の鮮度検査。 |
+| 5 | `python3 tools/exp_id.py check --staged` |  |
+| 6 | `python3 tools/policy_gate.py` | 規約の正本と写しのドリフト検査(1ルール=1正本+ピン留め)。 |
+| 7 | `python3 tools/harness_map.py --check` | ハーネス地図の棚卸し(生成部)がソースとずれていないかの鮮度検査。 |
+| 8 | `python3 tools/notebook_map.py` | ② 記録層の地図に手書きされた skill 一覧の鮮度検査。 |
 
 <!-- gen:harness-map:gates:end -->
 
@@ -121,7 +122,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `report-meta-regen` | INDEX は手書きせず report_meta.py で再生成する | AGENTS.md | `tools/report_meta.py --check (pre-commit)` |
 | `figures-not-in-git` | 図は git に入れない(三大原則#1、R1〜R3) | docs/conventions/figures-regen.md | `tools/check_report_figures.py (pre-commit)` |
 | `report-naming-numbering` | レポート命名 <実験ID>-R### と R 番号の規律(リビング文書に R を振らない) | docs/conventions/reporting.md | —(散文。policy gate は写し同期のみ) |
-| `experiment-id-numbering` | 実験IDの番号は採番済みの最大+1(テンプレをコピーする前に experiments/ を見る) | AGENTS.md | —(散文。policy gate は写し同期のみ) |
+| `experiment-id-numbering` | 実験IDの番号は手元と origin の採番済みの最大+1(テンプレをコピーする前に exp_id.py next) | AGENTS.md | —(散文。policy gate は写し同期のみ) |
 | `frontmatter-schema` | REPORT.md / 一次記録の YAML フロントマター書式 | .claude/skills/exp-report/references/exp_report_guide.md | `tools/report_meta.py (schema errors fail --check)` |
 | `living-vs-primary` | リビング文書 vs 一次記録(1機能=1権威) | docs/conventions/reporting.md | —(散文。policy gate は写し同期のみ) |
 | `central-todo-scope` | 中央 tasks/TODO.md はマネジメント観点+リポ運営専用(実験の詳細は PLAN/REPORT が正本) | docs/conventions/reporting.md | —(散文。policy gate は写し同期のみ) |
@@ -137,6 +138,9 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `source-tier-independence` | 出典は格付けし、孫引きを畳んでから独立本数を数える(vendor 単独で閉じない) | docs/conventions/research.md | `tools/dr/dr_coverage.py (K2)` |
 | `refutation-search-record` | 反証探索は台帳に記録する(探して見つからなかったことを成果として残す) | docs/conventions/research.md | `tools/dr/dr_coverage.py (K3)` |
 | `inference-scope-discipline` | 推論の述語は証拠の件数に合わせる(消去法で残った説を結論にしない / 自分の台帳の反例を先に引く) | docs/conventions/research.md | `—(執筆前チェック。機械強制はしない — 述語の強さは意味判定のため)` |
+| `fact-inference-opinion-split` | 調査の根拠は下位問いごとに事実(F)→推論(R)→意見(O)に分け、推論は引く事実番号・強さ・独立本数を書く | docs/conventions/research.md | `tools/dr/fro_check.py(手動 + /dr-synth の手順。pre-commit にはまだ入れない)` |
+| `claim-scope-design` | 判断駆動の事実に scope(範囲)・design(研究デザイン)・flags(偏りの印)を収集の段で書く | docs/conventions/research.md | `tools/dr/validate_ledger.py(型の検査、欠落は WARN)+ fro_check.py(G2/G5 が使う)` |
+| `grade-style-certainty` | 推論の確度は GRADE 型で、出発点から理由(間接性・不一致・不精確・偏り)を書いて下げ、述語は確度で決める | docs/conventions/research.md | `tools/dr/fro_check.py (G1-G6)` |
 | `ledger-before-prose` | 調査は台帳を先に埋め、散文は台帳から導出する(事後の書き起こしにしない) | docs/conventions/research.md | —(散文。policy gate は写し同期のみ) |
 | `dr-coverage-gate` | 調査は網羅ゲート(dr_coverage.py)を受入ゲートより先に通す | docs/conventions/research.md | `tools/dr/dr_coverage.py` |
 
@@ -148,12 +152,14 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 
 | スキル | 一言(description 冒頭) |
 |---|---|
+| [book-translate](../.claude/skills/book-translate/SKILL.md) | Translate a whole English technical book into readable Japanese for the requester's own reading, and build a b… |
 | [course-build](../.claude/skills/course-build/SKILL.md) | 任意の知識体系(自分たちの装置・システム・資格試験・学問分野)を、単元ごとの章別 HTML 学習ページ(各章にインタラクティブ図 3〜5 個・題材の数値での計算例・確認問題 8 問以上)と入口ページからなる学習コースに仕… |
 | [dr-audit](../.claude/skills/dr-audit/SKILL.md) | レポートの事実・数値を独立検証する。 |
 | [dr-collect](../.claude/skills/dr-collect/SKILL.md) | Search for sources against a sub-question ledger and fill the source + claim ledgers as you read — recording r… |
 | [dr-plan](../.claude/skills/dr-plan/SKILL.md) | Decompose one research topic into independently-closable sub-questions with explicit closing conditions, and w… |
 | [dr-synth](../.claude/skills/dr-synth/SKILL.md) | Turn the filled research ledgers into a reasoned report — generate the skeleton from questions/sources/claims,… |
 | [exp-artifact](../.claude/skills/exp-artifact/SKILL.md) | Publish an experiment's REPORT.md as a readable, self-contained web article (an Artifact on claude.ai) and han… |
+| [exp-blog](../.claude/skills/exp-blog/SKILL.md) | Turn a finished experiment (REPORT.md + reports/) into one public blog post on the user's site (homupe / Soryu… |
 | [exp-checkpoint](../.claude/skills/exp-checkpoint/SKILL.md) | At a milestone for an experiment, bring its uppercase living docs and INDEX up to date and write the log — in… |
 | [exp-deck](../.claude/skills/exp-deck/SKILL.md) | Generate a shareable, peer-review-ready slide deck (.pptx) from an experiment's report — restructure REPORT.md… |
 | [exp-new](../.claude/skills/exp-new/SKILL.md) | Scaffold a new experiment in this lab repo — copy experiments/_template, record involved repos' commit SHAs in… |
@@ -161,6 +167,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | [harness-edit](../.claude/skills/harness-edit/SKILL.md) | Safely create or revise the harness's own source — skills (.claude/skills/*/SKILL.md), AGENTS.md, README.md, d… |
 | [kb-promote](../.claude/skills/kb-promote/SKILL.md) | Promote settled findings from an experiment to a shared Knowledge Base (KB) — extract confirmed knowledge from… |
 | [lab-log](../.claude/skills/lab-log/SKILL.md) | Write or update a daily lab log with the standard headings (目的/やったこと/わかったこと/次にやること), linking related experimen… |
+| [lib-search](../.claude/skills/lib-search/SKILL.md) | Look up books in the Bunkyo City Library (文京区立図書館) catalogue — resolve each book's Japanese translation title… |
 | [pr-review-doc](../.claude/skills/pr-review-doc/SKILL.md) | Turn an implementation PR (application, device software, firmware, etc.) into a self-contained illustrated HTM… |
 | [procedure-new](../.claude/skills/procedure-new/SKILL.md) | 手順書を3層トリロジー(① E2E Runbook 実行 / ② Principles & Triage 判断 / ③ Operation Notes 暗黙知)として起こす authoring スキル。 |
 | [readability-review](../.claude/skills/readability-review/SKILL.md) | 個別レポートが「その1本だけで読める(自走的=self-contained)」かを独立レビューする。 |
@@ -178,13 +185,16 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 |---|---|
 | `tools/check_report_figures.py` | check_report_figures.py — レポートの図リンクが「再生成出力先」を指すか検証(依存なし) |
 | `tools/check_untraceable_numbers.py` | check_untraceable_numbers.py -- flag empirical numbers that carry no provenance anchor. |
-| `tools/dr/`(10 scripts) | tools/dr — Deep Research 検証ツール (Phase 1 MVP) |
+| `tools/dr/`(15 scripts) | tools/dr — Deep Research 検証ツール (Phase 1 MVP) |
 | `tools/exp_artifact.py` | exp_artifact.py — 実験を「読み物 Artifact」にするための抽出と検査(依存なし) |
+| `tools/exp_id.py` | exp_id.py — experiment-ID numbering that sees origin, not just this checkout. |
 | `tools/gen_readview.py` | gen_readview.py — 読みビュー(HTML)生成の共通ステップ。 |
 | `tools/harness_map.py` | harness_map.py — docs/harness-map.md の棚卸し(生成部)を再生成/検証する。 |
 | `tools/index_html.py` | index_html.py — experiments/INDEX.html(ソート/フィルタ可能な読みビュー)生成 |
+| `tools/jobtrail.py` | jobtrail — 会社の公開求人を、ウェブ保存版の全時点から時系列に並べる。 |
 | `tools/log_draft.py` | log_draft.py — その日の commit から日次ログの**草稿**を組む(依存なし) |
 | `tools/notebook_map.py` | notebook_map.py — 記録層(ノート)の地図に手書きされた skill 一覧の鮮度検査。 |
+| `tools/peer_gate.py` | peer_gate.py — 常駐セッション(他 PC の作業窓口)が見えるまで作業を始めさせない関門 |
 | `tools/policy_gate.py` | Policy drift gate: keep harness policy copies in sync with canonicals. |
 | `tools/pptx_preview.py` | pptx_preview.py — .pptx を目視確認用の PDF に描き起こす(GUI 不要). |
 | `tools/pr_merge_guard.py` | pr_merge_guard.py — PreToolUse guard: PR は draft 作成まで・マージはユーザー承認後。 |
@@ -196,6 +206,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `tools/sidecar.py` | sidecar.py — 記録の書き先を文脈から解決する（3層運用のサイドカー経路）。 |
 | `tools/strip_nb_outputs.py` | Strip outputs and execution counts from Jupyter notebooks. |
 | `tools/sync_claude_settings.py` | sync_claude_settings.py — .lab-config.json の設定値から .claude/settings.json を自動生成・同期するツール |
+| `tools/sync_status.py` | sync_status.py — warn at session start when this checkout drifts from origin. |
 | `tools/synthesis_extract.py` | synthesis_extract.py — cross-experiment synthesis material extractor (依存なし) |
 | `tools/synthesis_topical.py` | synthesis_topical.py — topical proximity between experiments (依存なし) |
 

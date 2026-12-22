@@ -47,6 +47,11 @@ description: Safely create or revise the harness's own source — skills (.claud
      長い理由説明・表・例は正本側へ。
    - 再説明した規約があれば、レジストリの該当ルール `copies` に登録する。
 6. **検証**: `python3 tools/policy_gate.py --all` が PASS すること。
+   **Claude Code の hook から呼ばれる tool**(`.claude/settings.json.template` に載るもの)を
+   触ったら、`--selftest` を**別プロセスで・本番と同じ入出力条件で**回す(cp1252 の stdio、
+   実物の hook 入力の形)。同じプロセス内の関数呼び出しだけの検査は、文字コードや
+   入力の形の違いを捕まえない(peer_gate は Windows で黙って関門が開いていた)。
+   hook は `; exit 0` で終わるので、壊れても実行時には誰も気づかない。
    `python3 tools/policy_gate.py --selftest` はゲート自体を触ったときのみ。
 7. **波及先の目視**(ゲートが見ないもの): 変更した規約を**言い換えで**再説明している
    文が無いか、`policy-map.md` の写し一覧のファイルだけ開いて確認する

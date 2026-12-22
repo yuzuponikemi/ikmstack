@@ -179,17 +179,20 @@ def main() -> int:
 
     print(f"# numeric_compare: {path.name} — derived {len(derived)} 件")
     any_mismatch = False
+    n_match = n_skip = 0
     for claim in derived:
         res = recompute(claim, by_id)
         cid = res["claim_id"]
         st = res["status"]
         if st == "match":
             tag = "[OK]"
+            n_match += 1
         elif st == "mismatch":
             tag = "[MISMATCH]"
             any_mismatch = True
         elif st == "skip":
             tag = "[SKIP]"
+            n_skip += 1
         else:
             tag = "[ERROR]"
             any_mismatch = True
@@ -205,7 +208,17 @@ def main() -> int:
                   "(b) 台帳の入力リンクが誤り を切り分けよ。")
             print("       出典自身の導出基準(どの量を分母/入力に取るか)を読んでから出典を疑うこと。")
 
-    print(f"\n=== numeric_compare:", "[FAIL] mismatch あり" if any_mismatch else "[OK] 全 derived 一致", "===")
+    # 件数を必ず出す。0件や SKIP だけで「全 derived 一致」と書かない(何も再計算していないのに
+    # 一致と言わない — E048 で照合0件の [OK] を出した道具と同じ穴を塞ぐ)。
+    if any_mismatch:
+        verdict = "[FAIL] mismatch あり"
+    elif not derived:
+        verdict = "[--] derived 0件(再計算の対象なし)"
+    elif n_skip:
+        verdict = f"[WARN] 一致 {n_match} 件 / 再計算できず SKIP {n_skip} 件"
+    else:
+        verdict = f"[OK] derived {n_match} 件すべて一致"
+    print(f"\n=== numeric_compare:", verdict, "===")
     return 1 if any_mismatch else 0
 
 
