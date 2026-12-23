@@ -41,6 +41,7 @@ class Seg(HTMLParser):
         # Footnote numbers when ids carry none (sre.google: href="#id-2opuzSjFr", the number is
         # only the link text): collect the skipped text of a noteref / footnote-number <sup>.
         self.cap: dict | None = None
+        self.pending: list[str] = []   # element ids seen since the last block -> "anchors" of the next
 
     BOXES = {"note", "tip", "warning", "caution", "important", "example"}   # admonition divs rendered as boxes
     CONTAINERS = {"div", "section", "ul", "ol", "li", "dl", "aside", "blockquote", "figure", "table", "tr"}
@@ -73,6 +74,8 @@ class Seg(HTMLParser):
         if attrs.get("class") == "byline":
             kind = "byline"
         self.cur = {"kind": kind, "level": level, "fid": attrs.get("id"), "ctx": self._ctx()}
+        if self.pending:
+            self.cur["anchors"], self.pending = self.pending, []
         if tag == "th":
             self.cur["th"] = True
         self.buf = []
@@ -111,6 +114,9 @@ class Seg(HTMLParser):
             self.stack.append((tag, a))
             return
         self.stack.append((tag, a))
+        if a.get("id") and dt not in ("noteref", "footnote"):
+            # link targets: an id met inside a block belongs to it, otherwise to the next block
+            (self.cur.setdefault("anchors", []) if self.cur is not None else self.pending).append(a["id"])
         if tag in self.CONTAINERS:
             self.cid += 1
             self.cstack.append({"t": tag, "id": self.cid, "dt": dt})
@@ -261,6 +267,8 @@ def main():
             ctx.append(d)
         if ctx:
             rec["ctx"] = ctx
+        if b.get("anchors"):
+            rec["anchors"] = b["anchors"]
         recs.append(rec)
     if old and oi != len(old):
         raise SystemExit(f"could not keep ids: matched {oi}/{len(old)} earlier units (text changed?)")

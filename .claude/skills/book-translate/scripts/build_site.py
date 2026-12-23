@@ -50,12 +50,31 @@ for c in ORDER:
         book.append({"type": "ch", "c": c, "href": f"{c}.html", "no": no, "title": plain(title_of(c)[0]), "heads": heads_of(c)})
 toc_path = "data/book.toc.json"
 json.dump(book, open(toc_path, "w", encoding="utf-8"), ensure_ascii=False)
+# Links between pages: book.json "links": {"base": "https://site", "paths": {"ch03": "/book/embracing-risk"}}
+# maps the source's URLs to pages; each unit's "anchors" (element ids, from segment.py) map to the
+# unit's id. Short targets (paragraphs, list items, footnotes) carry their translation for the popup.
+LK = CFG.get("links")
+link_args = []
+if LK:
+    anchors = {}
+    for c in pages:
+        tr = {r["id"]: r["ja"] for r in load(f"data/{c}.B.jsonl")}
+        m = anchors.setdefault(c, {})
+        for u in load(f"data/{c}.src.jsonl"):
+            ja = tr.get(u["id"], u["text"])
+            tid = f"fn{u['footnote']}" if u["kind"] == "footnote" and u.get("footnote") else u["id"]
+            short = u["kind"] in ("para", "item", "footnote") and len(ja) < 800
+            for an in u.get("anchors", []):
+                m.setdefault(an, {"id": tid, "ja": ja if short else None, "en": u["text"] if short else None})
+    lk = {"base": LK.get("base", ""), "pages": {p.rstrip("/"): c for c, p in LK.get("paths", {}).items()}, "anchors": anchors}
+    json.dump(lk, open("data/book.links.json", "w", encoding="utf-8"), ensure_ascii=False)
+    link_args = ["--links", "data/book.links.json"]
 for i, c in enumerate(pages):
     t, words = title_of(c)
     no = str(int(c[2:])) if c.startswith("ch") and c not in UNNUM else None
     full = (f"第{no}章 " if no else "") + t
     cmd = [sys.executable, "-I", "-X", "utf8", f"{S}/render_html.py", f"data/{c}.src.jsonl", f"data/{c}.B.jsonl",
-           f"{site}/{c}.html", "--title", full, "--toc", toc_path] + BOOK
+           f"{site}/{c}.html", "--title", full, "--toc", toc_path] + BOOK + link_args
     if no: cmd += ["--chapter-no", no]
     if i > 0: cmd += ["--prev", f"{pages[i-1]}.html"]
     if i < len(pages) - 1: cmd += ["--next", f"{pages[i+1]}.html"]

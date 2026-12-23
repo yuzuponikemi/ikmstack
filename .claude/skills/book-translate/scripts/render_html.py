@@ -102,7 +102,28 @@ a:focus-visible,.blk:focus-visible{outline:2px solid var(--accent);outline-offse
 .disp button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .disp .val{min-width:3.2rem;text-align:center;font-variant-numeric:tabular-nums}
 .disp .reset{justify-self:start;border:0;padding:0;min-height:auto;color:var(--muted);text-decoration:underline;background:none}
-@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+.anc{display:block;height:0;scroll-margin-top:4rem}
+h1,h2,h3,h4,li[id]{scroll-margin-top:4rem}
+.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 22%,transparent)}100%{background:transparent}}
+.backbtn{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:8;
+  font-family:var(--sans);font-size:.9rem;min-height:2.6rem;padding:.4rem 1rem;border:1px solid var(--rule);border-radius:999px;
+  background:var(--paper);color:var(--accent);box-shadow:0 4px 16px rgb(0 0 0/.14);cursor:pointer}
+.backbtn[hidden],.peek[hidden]{display:none}
+.peek{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom,0px));z-index:9;
+  width:min(36rem,calc(100vw - 24px));max-height:45vh;display:flex;flex-direction:column;background:var(--paper);
+  border:1px solid var(--rule);border-radius:10px;box-shadow:0 8px 32px rgb(0 0 0/.2);font-size:.92rem;line-height:1.75}
+.peek .pk-body{overflow:auto;padding:1rem 1.1rem .4rem}
+.peek .pk-bar{display:flex;gap:.5rem;justify-content:flex-end;padding:.5rem .8rem .7rem;border-top:1px solid var(--rule)}
+.peek button{font-family:var(--sans);font-size:.82rem;min-height:2.2rem;padding:.2rem .8rem;border:1px solid var(--rule);border-radius:6px;
+  background:var(--paper);color:var(--ink);cursor:pointer}
+.peek .pk-go{color:var(--accent)}
+.peek .pk-bar .sp{flex:1}
+.peek .pk-en[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);font-weight:700}
+.peek .pk-orig{display:none;font-family:var(--en);font-size:.88rem;line-height:1.65;color:var(--muted);
+  border-left:2px solid var(--accent);padding:.2rem 0 .2rem .8rem;margin:.6rem 0 .2rem}
+.peek.en-on .pk-orig{display:block}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}.flash{animation:none}}
 """
 
 PANEL = (
@@ -126,14 +147,55 @@ FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
          'family=Zen+Kaku+Gothic+New:wght@400;700&family=Source+Serif+4:ital,wght@0,400;1,400&display=swap">')
 
 
+# Link resolution (set up in main from --links): the source's own URLs for its chapters
+# (e.g. /sre-book/embracing-risk#anchor) become pages of this site; anchors become unit ids.
+LINKS: dict = {}
+PEEKS: dict = {}      # unit id -> translated html, for targets on other pages shown in a popup
+
+
+def resolve(href: str):
+    """-> (href, internal, peek id or None)"""
+    h = href.strip().replace(" ", "")
+    base = LINKS.get("base", "")
+    if base and h.startswith(base + "/"):
+        h = h[len(base):]            # absolute link to the source site: may still be a page of this book
+    if not LINKS or re.match(r"(https?:|mailto:)", h):
+        return h, False, None
+    h = re.sub(r"^(\.\./)+", "/", h)
+    path, _, frag = h.partition("#")
+    cur = LINKS["cur"]
+    page = cur if path == "" else LINKS["pages"].get(path.rstrip("/"))
+    if page is None:
+        return (LINKS.get("base", "") + h if h.startswith("/") else h), False, None
+    tgt = LINKS["anchors"].get(page, {}).get(frag) if frag else None
+    uid = tgt["id"] if tgt else None
+    if page == cur and not uid:
+        return None, True, None       # anchor missing on this very page: plain text, not a jump to the top
+    url =(f"{page}.html" if page != cur else "") + (f"#{uid}" if uid else "")
+    peek = None
+    if tgt and page != cur and tgt.get("ja") is not None:
+        PEEKS[uid] = (tgt["ja"], tgt.get("en", "")); peek = uid
+    return url or f"{page}.html", True, peek
+
+
+def _link(m):
+    text, (url, internal, peek) = m.group(1), resolve(m.group(2))
+    if url is None:
+        return text
+    if not internal:
+        return f'<a href="{url}" target="_blank" rel="noopener">{text}</a>'
+    return f'<a href="{url}" class="in"' + (f' data-peek="{peek}"' if peek else "") + f">{text}</a>"
+
+
 def inline(s: str, fn_prefix="fn") -> str:
     s = html.escape(s, quote=False)
-    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    codes = []                       # keep code spans away from the emphasis / link rules
+    s = re.sub(r"`([^`]+)`", lambda m: codes.append(m.group(1)) or f"\x00{len(codes) - 1}\x00", s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", s)
-    s = re.sub(r"\[\^(\d+)\]", lambda m: f'<sup id="r{m.group(1)}"><a href="#{fn_prefix}{m.group(1)}">{m.group(1)}</a></sup>', s)
-    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2" target="_blank" rel="noopener">\1</a>', s)
-    return s
+    s = re.sub(r"\[\^(\d+)\]", lambda m: f'<sup id="r{m.group(1)}"><a href="#{fn_prefix}{m.group(1)}" class="in fn">{m.group(1)}</a></sup>', s)
+    s = re.sub(r"\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(([^)]+)\)", _link, s)
+    return re.sub(r"\x00(\d+)\x00", lambda m: f"<code>{codes[int(m.group(1))]}</code>", s)
 
 
 def en_inline(s: str) -> str:
@@ -148,7 +210,12 @@ def main():
     ap.add_argument("--back", default="./"); ap.add_argument("--prev"); ap.add_argument("--next")
     ap.add_argument("--toc", help="book TOC JSON (see sidebar.py) -> docs-style sidebar")
     ap.add_argument("--book-title", default="自分用和訳"); ap.add_argument("--license", default="原文のライセンスに従い、共有・公開しない")
+    ap.add_argument("--links", help="link index JSON from build_site.py (source URLs -> pages, anchors -> unit ids)")
     a = ap.parse_args()
+    if a.links:
+        import os
+        LINKS.update(json.load(open(a.links, encoding="utf-8")))
+        LINKS["cur"] = os.path.splitext(os.path.basename(a.out))[0]
     src = [json.loads(l) for l in open(a.src, encoding="utf-8") if l.strip()]
     tr = {r["id"]: r["ja"] for l in open(a.tr, encoding="utf-8") if l.strip() for r in [json.loads(l)]}
 
@@ -195,6 +262,8 @@ def main():
                 w = f' width="{int(c["w"])}"' if str(c.get("w") or "").isdigit() else ""
                 body.append(f'<img src="{html.escape(c["img"])}" alt="{html.escape(c.get("alt") or "")}"{w} loading="lazy">')
         en = f'<div class="en" lang="en">{en_inline(u["text"])}</div>'
+        if u.get("anchors") and k != "heading":
+            body.append(f'<span id="{u["id"]}" class="anc"></span>')     # link target
         if k == "heading":
             in_aside = any(c["t"] == "aside" for c in ctx)
             if any(c["t"] == "div" and c.get("dt") == "example" for c in ctx):
@@ -274,6 +343,55 @@ document.querySelector('.disp .panel').addEventListener('click',e=>{
 });
 document.addEventListener('click',e=>{const d=document.querySelector('.disp');if(d.open&&!d.contains(e.target))d.open=false});
 apply();
+// links inside the book: footnotes and short targets on other pages open in a sheet (no jump);
+// any other jump leaves a "back" button that returns to where the reader was
+const PEEK=JSON.parse(document.getElementById('peek-data').textContent||'{}');
+const here=location.pathname.split('/').pop()||'index.html';
+const SK='backStack';let mem=[];
+const getS=()=>{try{return JSON.parse(sessionStorage.getItem(SK)||'[]')}catch(e){return mem}};
+const setS=s=>{mem=s;try{sessionStorage.setItem(SK,JSON.stringify(s))}catch(e){}};
+const bb=document.getElementById('backbtn'),sh=document.getElementById('peek');
+function showBack(){bb.hidden=!getS().length}
+function flash(el){if(!el)return;const t=el.classList.contains('anc')?el.nextElementSibling||el:el;t.classList.add('flash');setTimeout(()=>t.classList.remove('flash'),1600)}
+// a position is "block i of the page at offset off from the viewport top": images that load later
+// shift pixel offsets, but not which paragraph the reader was on
+const blks=()=>document.querySelectorAll('main .blk,main .anc');
+function here_pos(from){const L=[...blks()];let i=from?L.indexOf(from.closest('.blk')):-1;
+  if(i<0){i=0;for(;i<L.length;i++){if(L[i].getBoundingClientRect().bottom>0)break}}
+  return {u:here,i,off:L[i]?L[i].getBoundingClientRect().top:0,y:scrollY}}
+let lastA=null;
+function restore(p){const fix=()=>{const el=blks()[p.i];if(el)scrollTo({top:el.getBoundingClientRect().top+scrollY-p.off});else scrollTo({top:p.y})};
+  fix();[150,500,1200,2500].forEach(t=>setTimeout(fix,t));addEventListener('load',fix,{once:true})}
+function push(){const s=getS();s.push(here_pos(lastA));setS(s.slice(-20));showBack()}
+function go(href){
+  const [p,h]=href.split('#');push();
+  if(!p||p===here){const el=h&&document.getElementById(h);if(el){el.scrollIntoView({block:'center'});flash(el)}}
+  else location.href=href;
+}
+function closePeek(){sh.hidden=true}
+const pkEn=sh.querySelector('.pk-en');
+function peek(ja,en,href){sh.querySelector('.pk-ja').innerHTML=ja;sh.querySelector('.pk-orig').innerHTML=en||'';
+  pkEn.hidden=!en;sh.classList.toggle('en-on',!!en&&root.classList.contains('show'));
+  pkEn.setAttribute('aria-pressed',sh.classList.contains('en-on'));
+  sh.querySelector('.pk-go').dataset.href=href;sh.hidden=false;sh.querySelector('.pk-body').scrollTop=0}
+pkEn.addEventListener('click',()=>{sh.classList.toggle('en-on');pkEn.setAttribute('aria-pressed',sh.classList.contains('en-on'))});
+document.addEventListener('click',e=>{
+  const a=e.target.closest('a.in');if(!a||a.closest('#peek .pk-orig'))return;e.preventDefault();e.stopPropagation();
+  const href=a.getAttribute('href');lastA=a.closest('#peek')?lastA:a;
+  if(a.classList.contains('fn')){const n=document.getElementById(href.slice(1));
+    if(n){const c=n.querySelector('.blk').cloneNode(true);c.querySelectorAll('.back').forEach(x=>x.remove());
+      const en=n.querySelector('.en');peek(c.innerHTML,en?en.innerHTML:'',href);return}}
+  if(a.dataset.peek&&PEEK[a.dataset.peek]){const d=PEEK[a.dataset.peek];peek(d.ja,d.en,href);return}
+  closePeek();go(href);
+},true);
+sh.querySelector('.pk-x').addEventListener('click',closePeek);
+sh.querySelector('.pk-go').addEventListener('click',e=>{closePeek();go(e.currentTarget.dataset.href)});
+addEventListener('keydown',e=>{if(e.key==='Escape')closePeek()});
+bb.addEventListener('click',()=>{const s=getS(),t=s.pop();setS(s);showBack();if(!t)return;
+  if(t.u===here)restore(t);else{try{sessionStorage.setItem('backTo',JSON.stringify(t))}catch(e){}location.href=t.u}});
+try{const y=sessionStorage.getItem('backTo');if(y!==null){sessionStorage.removeItem('backTo');restore(JSON.parse(y))}
+  else if(location.hash)flash(document.getElementById(location.hash.slice(1)))}catch(e){}
+showBack();
 </script>"""
     side_html, side_css, side_btn = "", "", ""
     if a.toc:
@@ -291,7 +409,16 @@ apply();
            f'<div class="bar"><div class="in">{side_btn}<a href="{a.back}">← 表紙</a><span class="sp"></span>'
            f'<label><input type="checkbox" id="sw"> 原文も表示</label>{PANEL}</div></div>'
            f'<main><p class="lic">自分専用の訳({html.escape(a.license)})。段落をタップするとその段落の原文が出ます。</p>'
-           + "\n".join(body) + note_html + pager + "</main>" + js + "</body></html>")
+           + "\n".join(body) + note_html + pager + "</main>"
+           + '<button type="button" id="backbtn" class="backbtn" hidden>← 戻る</button>'
+           + '<div id="peek" class="peek" role="dialog" aria-label="リンク先" hidden><div class="pk-body">'
+             '<div class="pk-ja"></div><div class="pk-orig" lang="en"></div></div>'
+             '<div class="pk-bar"><button type="button" class="pk-en" aria-pressed="false">原文</button><span class="sp"></span>'
+             '<button type="button" class="pk-go">そこへ移動</button><button type="button" class="pk-x">閉じる</button></div></div>'
+           + '<script type="application/json" id="peek-data">'
+           + json.dumps({k: {"ja": inline(ja), "en": en_inline(en)} for k, (ja, en) in list(PEEKS.items())},
+                        ensure_ascii=False).replace("</", "<\\/") + "</script>"
+           + js + "</body></html>")
     open(a.out, "w", encoding="utf-8").write(doc)
     print(a.out)
 

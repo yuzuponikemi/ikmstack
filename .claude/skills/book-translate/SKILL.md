@@ -70,6 +70,10 @@ python -I -X utf8 $S/build_site.py <site dir> [index template]
 ```
 
 - 全ページと表紙(`assets/index_template.html`)、`data/book.toc.json` を作る。各ページに、表示の設定、原文の表示切替、本全体の目次のサイドバー(見出しの検索・読んでいる節の強調)が付く。
+- **本の中のリンク**: 脚注と、ほかのページの短い段落(参考文献など)は、飛ばずに下からの小窓で開く(原文も切り替えられる)。章・節・図表へのリンクは移動し、「← 戻る」で元の段落に戻る。
+  原文サイトの URL(`/sre-book/embracing-risk#…` など)をページに向けるには、`data/book.json` に
+  `"links": {"base": "https://原文サイト", "paths": {"ch03": "/sre-book/embracing-risk", …}}` を書く。
+  節や図の ID は `segment.py` が単位の `anchors` に記録する(古い分割には無い。分割し直すか、新しい分割から位置で写す)。
 - **関門: 構造が保たれているか。** 図・表・注記・例題の題・箇条書きが原文と同じ数だけページにあるかを、数章で目視する(E091 では表と注記が分割で落ちていた)。
 - 依頼者が読むときは、非公開の Artifact にする(Artifact ツール、`files` に全ページと `images/`)。ページにライセンスと「共有しない」旨を出す(`book.json` の license)。
   - Artifact は1版あたり512ファイルまで。図が多い本(PDF から作ると数百枚)は `python -I $S/inline_images.py <site dir> <out dir>` で図をページに埋め込み、ページだけを送る。
