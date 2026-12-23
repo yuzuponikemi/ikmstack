@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **22** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **27**
+スキル **22** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **28**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -207,6 +207,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | `tools/strip_nb_outputs.py` | Strip outputs and execution counts from Jupyter notebooks. |
 | `tools/sync_claude_settings.py` | sync_claude_settings.py — .lab-config.json の設定値から .claude/settings.json を自動生成・同期するツール |
 | `tools/sync_status.py` | sync_status.py — warn at session start when this checkout drifts from origin. |
+| `tools/sync_status_selftest.py` | Selftest for sync_status.py's auto fast-forward (run: python3 tools/sync_status.py --selftest). |
 | `tools/synthesis_extract.py` | synthesis_extract.py — cross-experiment synthesis material extractor (依存なし) |
 | `tools/synthesis_topical.py` | synthesis_topical.py — topical proximity between experiments (依存なし) |
 

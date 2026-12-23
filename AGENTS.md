@@ -147,7 +147,10 @@ AI コーディングエージェント向けのリポジトリ規約。
    (ほかのセッションの未 commit の作業を巻き込まない)。
    セッション開始時に `tools/sync_status.py` が、origin との分岐・未 commit の量・origin に無い
    実験・番号の衝突を知らせる(`.claude/settings.json` の SessionStart フック。`./setup` が
-   無いときだけ生成する。手で見るなら `python3 tools/sync_status.py`)
+   無いときだけ生成する。手で見るなら `python3 tools/sync_status.py`)。
+   遅れているだけで安全なときは、同じフックが `git merge --ff-only` で**自動で取り込む**
+   (新規起動と `/clear` のときだけ。条件と採らなかった案は
+   [docs/conventions/multi-pc.md](docs/conventions/multi-pc.md)「origin の自動取り込み」)
 9. **複数 PC では各 PC に常駐セッションを置き、全員が `ListAgents` に見えてから作業を始める**
    (`tools/peer_gate.py` が PreToolUse で強制。設定は `.lab-config.json` の `resident_sessions`)。
    正本: [docs/conventions/multi-pc.md](docs/conventions/multi-pc.md)
