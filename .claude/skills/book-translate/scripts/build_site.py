@@ -6,7 +6,9 @@ The template's <ol class="toc">…</ol> block is replaced; everything else in it
 Book layout comes from data/book.json:
   {"title": "...", "license": "...", "order": ["foreword", "pr01", "part1", "ch01", ...],
    "parts": {"part1": "第I部 …"}, "labels": {"foreword": "序文"}, "unnumbered": ["ch26"]}
-Pages named chNN get chapter number NN unless listed in "unnumbered"."""
+Pages named chNN get chapter number NN unless listed in "unnumbered".
+A part (partN) is a heading in the TOC; when its source has text beyond the title (the SRE book's
+part intros run up to ~1,200 words and a figure), it also gets a page, listed right under it."""
 import html, json, os, re, shutil, subprocess, sys
 S = os.path.dirname(os.path.abspath(__file__))
 
@@ -17,7 +19,9 @@ ORDER, PARTS, LABEL = CFG["order"], CFG.get("parts", {}), CFG.get("labels", {})
 UNNUM = set(CFG.get("unnumbered", []))
 BOOK = ["--book-title", CFG.get("title", "自分用和訳")] + (["--license", CFG["license"]] if CFG.get("license") else [])
 load = lambda p: [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
-pages = [c for c in ORDER if not c.startswith("part") and os.path.exists(f"data/{c}.B.jsonl")]
+def has_body(c):   # a part page with more than its title
+    return any(u["kind"] != "heading" and u["translate"] for u in load(f"data/{c}.src.jsonl"))
+pages = [c for c in ORDER if os.path.exists(f"data/{c}.B.jsonl") and (not c.startswith("part") or has_body(c))]
 os.makedirs(f"{site}/images", exist_ok=True)
 for f in os.listdir("data/src/images"):
     shutil.copy(f"data/src/images/{f}", f"{site}/images/{f}")
@@ -39,6 +43,8 @@ book = []   # sidebar TOC (sidebar.py format)
 for c in ORDER:
     if c.startswith("part"):
         book.append({"type": "part", "title": PARTS[c]})
+        if c in pages:
+            book.append({"type": "ch", "c": c, "href": f"{c}.html", "no": None, "title": "この部について", "heads": heads_of(c)})
     elif c in pages:
         no = str(int(c[2:])) if c.startswith("ch") and c not in UNNUM else None
         book.append({"type": "ch", "c": c, "href": f"{c}.html", "no": no, "title": plain(title_of(c)[0]), "heads": heads_of(c)})
@@ -60,7 +66,12 @@ have = {c for c, *_ in toc}
 items = []
 for c in ORDER:
     if c.startswith("part"):
-        items.append(f'<li class="part"><span class="no"></span><div class="pt">{PARTS[c]}</div></li>'); continue
+        items.append(f'<li class="part"><span class="no"></span><div class="pt">{PARTS[c]}</div></li>')
+        row = next((r for r in toc if r[0] == c), None)
+        if row:
+            items.append(f'<li><span class="no"></span><div><a class="t" href="{c}.html">この部について</a>'
+                         f'<div class="sub">{row[3]}</div></div></li>')
+        continue
     row = next((r for r in toc if r[0] == c), None)
     if row:
         _, no, t, sub = row

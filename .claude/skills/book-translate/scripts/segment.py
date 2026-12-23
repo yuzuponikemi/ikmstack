@@ -38,6 +38,9 @@ class Seg(HTMLParser):
         self.quote = 0
         self.cstack: list[dict] = []   # open structural containers (section/list/li/dl/aside/blockquote/figure)
         self.cid = 0
+        # Footnote numbers when ids carry none (sre.google: href="#id-2opuzSjFr", the number is
+        # only the link text): collect the skipped text of a noteref / footnote-number <sup>.
+        self.cap: dict | None = None
 
     BOXES = {"note", "tip", "warning", "caution", "important", "example"}   # admonition divs rendered as boxes
     CONTAINERS = {"div", "section", "ul", "ol", "li", "dl", "aside", "blockquote", "figure", "table", "tr"}
@@ -121,9 +124,12 @@ class Seg(HTMLParser):
             self.in_footnotes = True
         if tag == "blockquote":
             self.quote += 1
-        if tag == "sup" and self.in_footnotes and self.cur is not None:
-            # footnote number marker at start of footnote paragraph -> skip it
+        if tag == "sup" and self.in_footnotes and self.cur is not None and not "".join(self.buf).strip():
+            # footnote number marker at start of footnote paragraph -> skip it (keep the number).
+            # Only the leading <sup>: a later one is content (SRE ch12: "r<sup>2</sup> = 0.9416").
             self.skip += 1
+            if self.cap is None:
+                self.cap = {"k": "fn", "txt": [], "depth": len(self.stack)}
             return
         if tag == "span" and a.get("class") == "label":
             pass
@@ -141,6 +147,8 @@ class Seg(HTMLParser):
         elif tag == "a":
             if dt == "noteref":
                 m = re.search(r"fn(\d+)", a.get("href", ""))
+                if not m:
+                    self.cap = {"k": "ref", "txt": [], "pos": len(self.buf), "depth": len(self.stack)}
                 self.buf.append(f"[^{m.group(1) if m else '?'}]")
                 self.skip += 1
                 self.link_stack.append(None)
@@ -159,6 +167,14 @@ class Seg(HTMLParser):
             self.skip = max(0, self.skip - 1)
             return
         if self.skip:
+            if self.cap is not None and len(self.stack) < self.cap["depth"]:
+                # the noteref <a> / footnote-number <sup> that opened the capture has closed
+                num = re.sub(r"\D", "", "".join(self.cap["txt"]))
+                if num and self.cap["k"] == "ref" and self.cur is not None:
+                    self.buf[self.cap["pos"]] = f"[^{num}]"
+                elif num and self.cap["k"] == "fn" and self.cur is not None:
+                    self.cur["fnum"] = int(num)
+                self.cap = None
             if tag in ("a", "span", "sup"):
                 self.skip -= 1
                 if tag == "a" and self.link_stack and self.link_stack[-1] is None:
@@ -195,6 +211,8 @@ class Seg(HTMLParser):
                 self.buf.append(f"]({href})")
 
     def handle_data(self, data):
+        if self.cap is not None:
+            self.cap["txt"].append(data)
         if self.skip or self.cur is None:
             return
         self.buf.append(data)
@@ -231,9 +249,9 @@ def main():
                "translate": b["kind"] not in ("code", "image") and b["text"] != ""}
         if b.get("th"):
             rec["th"] = True
-        if b["kind"] == "footnote" and b.get("fid"):
-            m = re.search(r"fn(\d+)", b["fid"])
-            rec["footnote"] = int(m.group(1)) if m else None
+        if b["kind"] == "footnote" and (b.get("fid") or b.get("fnum")):
+            m = re.search(r"fn(\d+)", b.get("fid") or "")
+            rec["footnote"] = int(m.group(1)) if m else b.get("fnum")
         ctx = []
         for c in b.get("ctx", []):
             d = {"t": c["t"], "id": c["id"]}
