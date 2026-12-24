@@ -43,7 +43,7 @@ class Seg(HTMLParser):
         self.cap: dict | None = None
         self.pending: list[str] = []   # element ids seen since the last block -> "anchors" of the next
 
-    BOXES = {"note", "tip", "warning", "caution", "important", "example", "exercise"}   # admonition divs rendered as boxes
+    BOXES = {"note", "tip", "warning", "caution", "important", "example", "exercise", "abstract"}   # admonition divs rendered as boxes
     CONTAINERS = {"div", "section", "ul", "ol", "li", "dl", "aside", "blockquote", "figure", "table", "tr"}
     SECT_LEVEL = {"chapter": 1, "foreword": 1, "preface": 1, "afterword": 1, "part": 1, "sect1": 2, "sect2": 3, "sect3": 4, "sect4": 5}
 
@@ -76,6 +76,8 @@ class Seg(HTMLParser):
         self.cur = {"kind": kind, "level": level, "fid": attrs.get("id"), "ctx": self._ctx()}
         if self.pending:
             self.cur["anchors"], self.pending = self.pending, []
+        if attrs.get("data-type") == "bibentry":     # a reference-list entry: shown, not translated
+            self.cur["keep"] = True
         if tag == "th":
             self.cur["th"] = True
         self.buf = []
@@ -253,7 +255,7 @@ def main():
             n += 1
             uid = f"{args.prefix}-{n:03d}"
         rec = {"id": uid, "kind": b["kind"], "level": b["level"], "text": b["text"],
-               "translate": b["kind"] not in ("code", "image") and b["text"] != ""}
+               "translate": b["kind"] not in ("code", "image") and b["text"] != "" and not b.get("keep")}
         if b.get("th"):
             rec["th"] = True
         if b["kind"] == "footnote" and (b.get("fid") or b.get("fnum")):

@@ -10,14 +10,15 @@ except ImportError:          # no converter: formulas stay as TeX code
     _convert = None
 
 # commands latex2mathml lacks, rewritten to ones it has
-_FIX = [(r"\\displaystyle\b", ""), (r"\\limits\b", ""), (r"\\mathbb\{1\}", r"\\mathbb{I}"),
+_FIX = [(r"\\text\{--\}", "–"), (r"\\displaystyle\b", ""), (r"\\limits\b", ""), (r"\\mathbb\{1\}", r"\\mathbb{I}"),
         (r"\\lvert\b", "|"), (r"\\rvert\b", "|"), (r"\\text\{([^}]*)\}", r"\\mathrm{\1}"),
         (r"\\operatorname\{([^}]*)\}", r"\\mathrm{\1}"), (r"\\mbox\{([^}]*)\}", r"\\mathrm{\1}"),
-        (r"\\texttt\{([^}]*)\}", r"\\mathtt{\1}"), (r"\\allowbreak\b", ""), (r"~", r"\\ ")]
+        (r"\\texttt\{([^}]*)\}", r"\\mathtt{\1}"), (r"\\allowbreak\b", ""), (r"~", r"\\ "),
+        (r"\\mathrm\{([A-Za-z])\}", r"\\text{\1}")]      # a single \mathrm letter would come out italic
 
 
 def _prep(tex):
-    tex = re.sub(r"\\begin\{(equation|align|gather)\*?\}|\\end\{(equation|align|gather)\*?\}", "", tex)
+    tex = re.sub(r"\\(?:begin|end)\{(?:(?:equation|align|gather)\*?|split)\}", "", tex)
     for a, b in _FIX:
         tex = re.sub(a, b, tex)
     return re.sub(r"(\\\\|\\)\s*$", "", tex.strip()).strip()     # a line break (or a stray "\") at the very end

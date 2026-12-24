@@ -5,6 +5,9 @@ this script does what LaTeX would have done around it.
 Usage: python -I -X utf8 latex2htmlbook.py <repo dir> <out dir> --chapters pr01=preface ch01=intro ch02=fir ... [--unnumbered pr01 ...]
        (<page>=<file>: the page name; build_site.py numbers pages named chNN)
        [--bib all.bib] [--glossary glossary.tex] [--macros macros.json]
+       [--paper [--supplement sm02=ch02 ...]]  chapters are papers prepared by paper2chapter.py: REVTeX numbering
+       (sections I, II, A; appendices A, B with equations (A1); figures 1, 2; tables I, II; all per paper), no
+       chapter prefix. A supplement numbers its floats S1, S2, and its plain "Fig. 1" / "Fig. S1" become links.
 Writes <out dir>/<name>.html per chapter and <out dir>/images/ (PDF figures rendered to PNG with pymupdf,
 SVG copied), and <out dir>/labels.json (label -> page, number).
 What it does before pandoc:
@@ -26,6 +29,7 @@ ap.add_argument("repo"); ap.add_argument("out")
 ap.add_argument("--chapters", nargs="+", required=True)
 ap.add_argument("--unnumbered", nargs="*", default=[])
 ap.add_argument("--bib"); ap.add_argument("--glossary"); ap.add_argument("--macros")
+ap.add_argument("--paper", action="store_true"); ap.add_argument("--supplement", nargs="*", default=[])
 A = ap.parse_args()
 R = A.repo
 os.makedirs(f"{A.out}/images", exist_ok=True)
@@ -146,6 +150,28 @@ def graphic(name):
     print("  missing graphic:", name); return name
 
 
+SUPP = dict(x.split("=") for x in A.supplement)
+ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"]
+
+
+def fl_no(kind, n, ch, cno, app):
+    """number of the n-th figure / table / equation"""
+    if not A.paper: return f"{cno}.{n}"
+    if ch in SUPP: return f"S{n}"
+    if kind == "table": return ROMAN[n]
+    return f"{app}{n}" if kind == "equation" else str(n)
+
+
+def sec_no(sec, lvl, cno, app):
+    """-> (number shown in the heading, number used by \\ref)"""
+    if not A.paper:
+        no = ".".join([str(cno)] + [str(x) for x in sec[:lvl]]); return no + " ", no
+    top = app or ROMAN[sec[0]]
+    subs = [str(sec[1]) if app else chr(64 + sec[1]), chr(96 + sec[2]) if app else str(sec[2])][:lvl - 1]
+    if lvl == 1: return (f"Appendix {app}: " if app else f"{top}. "), top
+    return f"{subs[-1]}. ", " ".join([top] + subs)
+
+
 # ---------- pass 1: per chapter text, numbering and labels
 LABELS = {}            # label -> {"page", "no", "kind"}
 TEXT = {}
@@ -196,7 +222,7 @@ for ch in A.chapters:
     numbered = ch not in A.unnumbered
     if numbered:
         cno += 1
-    sec = [0, 0, 0]; fig = tab = eq = 0
+    sec = [0, 0, 0]; fig = tab = eq = 0; app = ""; in_app = False
     out, i, env = [], 0, []
     # align: LaTeX numbers each line without \nonumber; the page shows one tag for the block ("3.3" or "3.3–3.4")
     def align_count(m):
@@ -206,12 +232,14 @@ for ch in A.chapters:
         body = re.sub(r"\\(nonumber|notag)\b", "", body)
         return f"\\begin{{align}}ALIGNLINES{k}X{body}\\end{{align}}"
     t = re.sub(r"\\begin\{align\}(.*?)\\end\{align\}", align_count, t, flags=re.S)
-    tok = re.compile(r"\\(chapter|section|subsection|subsubsection)(\*?)\s*\{|\\begin\{(figure|table|equation|align)(\*?)\}(?:ALIGNLINES(\d+)X)?|"
+    tok = re.compile(r"\\(chapter|section|subsection|subsubsection)(\*?)\s*\{|(?P<app>\\appendix)\b|\\begin\{(figure|table|equation|align)(\*?)\}(?:ALIGNLINES(\d+)X)?|"
                      r"\\end\{(figure|table|equation|align)\*?\}|\\caption\s*\{|\\label\s*\{")
     last = None            # (kind, no) for labels outside floats
     pending_float = None   # index in out where the float began (anchors go there)
     for m in tok.finditer(t):
         out.append(t[i:m.start()]); i = m.end()
+        if m.group("app"):
+            in_app = True; sec = [0, 0, 0]; continue
         if m.group(1):
             lvl = ["chapter", "section", "subsection", "subsubsection"].index(m.group(1))
             title, i = arg(t, m.end() - 1)
@@ -222,18 +250,27 @@ for ch in A.chapters:
                 out.append(f"\\{m.group(1)}*{{{title}}}"); continue
             sec[lvl - 1] += 1
             for k in range(lvl, 3): sec[k] = 0
-            no = ".".join([str(cno)] + [str(x) for x in sec[:lvl]])
-            out.append(f"\\{m.group(1)}*{{{no} {title}}}"); last = ("section", no)
-        elif m.group(3):
-            env.append([m.group(3), m.group(4), len(out), None])
-            if m.group(3) in ("equation", "align") and not m.group(4):
-                out.append(f"\\begin{{{m.group(3)}*}}")
-                k = int(m.group(5)) if m.group(5) is not None else 1
-                if k:
-                    env[-1][3] = f"{cno}.{eq + 1}" + (f"–{cno}.{eq + k}" if k > 1 else ""); eq += k
+            if in_app and lvl == 1:
+                app = chr(64 + sec[0]); eq = 0
+            head, no = sec_no(sec, lvl, cno, app)
+            out.append(f"\\{m.group(1)}*{{{head}{title}}}"); last = ("section", no)
+        elif m.group(4):
+            env.append([m.group(4), m.group(5), len(out), None])
+            if m.group(4) in ("equation", "align") and not m.group(5):
+                out.append(f"\\begin{{{m.group(4)}*}}")
+                k = int(m.group(6)) if m.group(6) is not None else 1
+                j = t.index(f"\\end{{{m.group(4)}", i); tags = re.findall(r"\\tag\{([^}]*)\}", t[i:j])
+                if tags:              # numbered by hand
+                    env[-1][3] = tags[0] + (f"–{tags[-1]}" if len(tags) > 1 else "")
+                    t = t[:i] + re.sub(r"\\tag\{[^}]*\}", lambda x: " " * len(x.group(0)), t[i:j]) + t[j:]
+                    LABELS.setdefault(f"eq-{ch}-{env[-1][3]}", {"page": ch, "no": env[-1][3], "kind": "equation"})
+                    out.insert(len(out) - 1, f"\\hypertarget{{eq-{ch}-{env[-1][3]}}}{{}}"); env[-1][2] += 1
+                elif k:
+                    n1, n2 = (fl_no("equation", x, ch, cno, app) for x in (eq + 1, eq + k))
+                    env[-1][3] = n1 + (f"–{n2}" if k > 1 else ""); eq += k
             else:
                 out.append(m.group(0).split("ALIGNLINES")[0])
-        elif m.group(6):
+        elif m.group(7):
             e = env.pop() if env else None
             if e and e[0] in ("equation", "align") and not e[1]:
                 tag = f"\\tag{{{e[3]}}}" if e[3] else ""
@@ -244,11 +281,12 @@ for ch in A.chapters:
             cap, i = arg(t, m.end() - 1)
             fl = next((e for e in reversed(env) if e[0] in ("figure", "table")), None)
             if fl and fl[0] == "table":
-                tab += 1; fl[3] = f"{cno}.{tab}"; out.append(f"\\caption{{Table {fl[3]}: {cap}}}")
+                tab += 1; fl[3] = fl_no("table", tab, ch, cno, app); out.append(f"\\caption{{Table {fl[3]}: {cap}}}")
             else:
                 fig += 1
-                if fl: fl[3] = f"{cno}.{fig}"
-                out.append(f"\\caption{{Figure {cno}.{fig}: {cap}}}")
+                no = fl_no("figure", fig, ch, cno, app)
+                if fl: fl[3] = no
+                out.append(f"\\caption{{Figure {no}: {cap}}}")
         elif m.group(0).startswith("\\label"):
             lab, i = arg(t, m.end() - 1)
             fl = next((e for e in reversed(env)), None)
@@ -286,6 +324,17 @@ def ref(a, o, cur):
     return f"\\href{{{href}}}{{{no}}}"
 
 
+def plain_refs(t, ch):
+    """a supplement writes its figure and equation references by hand: link them"""
+    by = {(L["page"], L["kind"], L["no"]): lab for lab, L in LABELS.items()}
+    t = re.sub(r"(?<![A-Za-z])S(?=\\ref\b)", "", t)        # "Table~S\ref{x}": the number brings its own S
+    def go(kind, no):
+        lab = by.get((ch if no.startswith("S") else SUPP[ch], kind, no))
+        return ref([lab], None, ch) if lab else no
+    t = re.sub(r"(Figs?\.(?:~|\\,|\s)*)(S?\d+)", lambda m: m.group(1) + go("figure", m.group(2)), t)
+    return re.sub(r"(Eqs?\.(?:~|\\,|\s)*\()(S\d+)(?=\))", lambda m: m.group(1) + go("equation", m.group(2)), t)
+
+
 def put_code(h):
     pre = lambda n: f"<pre>{html.escape(CODE[int(n)], quote=False)}</pre>"
     h = re.sub(r"<p>\s*CODEBLOCK(\d+)X\s*</p>", lambda m: pre(m.group(1)), h)
@@ -304,6 +353,7 @@ def to_htmlbook(h):
     h = re.sub(r"(?:<br\s*/?>\s*)?BOXOPEN(\w+)", r'</p><div data-type="\1"><p>', h)
     h = re.sub(r"(?:<br\s*/?>\s*)?BOXCLOSE", "</p></div><p>", h)
     h = re.sub(r"<p>\s*</p>", "", h)
+    h = re.sub(r"<p>BYLINE\s*", '<p class="byline">', h)
     # display math: its own block, out of the paragraph
     def disp(m):
         return f'</p>\n<pre data-math="1">$${html.escape(html.unescape(m.group(1)), quote=False)}$$</pre>\n<p>'
@@ -315,6 +365,10 @@ def to_htmlbook(h):
     h = re.sub(r'<span id="([^"]+)"(?: class="[^"]*")?></span>', r'<a id="\1"></a>', h)
     h = re.sub(r'<div id="([^"]+)"(?: class="[^"]*")?>\s*</div>', r'<a id="\1"></a>', h)
     h = re.sub(r'<p>\s*((?:<a id="[^"]+"></a>\s*)+)</p>', r'\1', h)
+    # anchors of an equation / figure / table may sit at the end of the paragraph before it: hand them over
+    h = re.sub(r'((?:<a id="[^"]+"></a>\s*)+)</p>\s*(?=<pre data-math|<figure|<table|<div[^>]*>\s*<(?:figure|table))', r'</p>\n\1', h)
+    # reference entries of a paper (paper2chapter.py): segment.py keeps them untranslated
+    h = re.sub(r'<a id="(ref-[^"]+)"></a>\s*<p>\s*BIBENTRY\s*', r'<p id="\1" data-type="bibentry">', h)
     # images inside paragraphs of a figure
     h = re.sub(r'<figure>\s*<p>\s*(<img[^>]*>)\s*</p>', r'<figure>\1', h)
     h = re.sub(r'src="images/', 'src="images/', h)
@@ -371,8 +425,10 @@ if A.bib:
     open(BIB, "w", encoding="utf-8").write("\n\n".join(out) + "\n")
 
 for ch in A.chapters:
-    t = sub_cmd(TEXT[ch], "ref", lambda a, o: ref(a, o, ch))
+    t = sub_cmd(plain_refs(TEXT[ch], ch) if ch in SUPP else TEXT[ch], "ref", lambda a, o: ref(a, o, ch))
     t = sub_cmd(t, "eqref", lambda a, o: "(" + ref(a, o, ch) + ")")
+    # \hyperref[label]{text}; without a known label only the text stays
+    t = sub_cmd(t, "hyperref", lambda a, o: ref([o], None, ch).rsplit("{", 1)[0] + "{" + a[0] + "}" if o in LABELS else a[0], opt=True)
     extra = ["--mathjax", "--section-divs", "--wrap=none", "--syntax-highlighting=none", "--top-level-division=chapter"]
     if A.bib:
         extra += ["--citeproc", f"--bibliography={BIB}", "--metadata=link-citations:true",

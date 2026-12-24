@@ -204,7 +204,8 @@ def inline(s: str, fn_prefix="fn") -> str:
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", s)
     s = re.sub(r"\[\^(\d+)\]", lambda m: f'<sup id="r{m.group(1)}"><a href="#{fn_prefix}{m.group(1)}" class="in fn">{m.group(1)}</a></sup>', s)
-    s = re.sub(r"\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(([^)]+)\)", _link, s)
+    # inner brackets may be text, but not a link: "[[37](#ref)](Fig. …" is a bracketed citation, then a parenthesis
+    s = re.sub(r"\[((?:[^\[\]]|\[[^\[\]]*\](?!\())+)\]\(([^)]+)\)", _link, s)
     return re.sub(r"\x00(\d+)\x00", lambda m: inline_math(codes[int(m.group(1))]) or f"<code>{codes[int(m.group(1))]}</code>", s)
 
 
@@ -241,6 +242,8 @@ def main():
     def tag_open(t, c):
         if t == "div" and c.get("dt") == "example":
             return t, '<div class="example">'
+        if t == "div" and c.get("dt") == "abstract":
+            return t, '<div class="note abstract"><div class="note-t">要旨</div>'
         if t == "div" and c.get("dt") == "exercise":
             return t, '<div class="note exercise"><div class="note-t">演習</div>'
         if t == "div":
@@ -274,6 +277,8 @@ def main():
                 w = f' width="{int(c["w"])}"' if str(c.get("w") or "").isdigit() else ""
                 body.append(f'<img src="{html.escape(c["img"])}" alt="{html.escape(c.get("alt") or "")}"{w} loading="lazy">')
         en = f'<div class="en" lang="en">{en_inline(u["text"])}</div>'
+        if not u["translate"]:
+            en = ""
         if u.get("anchors") and k != "heading":
             body.append(f'<span id="{u["id"]}" class="anc"></span>')     # link target
         if k == "heading":

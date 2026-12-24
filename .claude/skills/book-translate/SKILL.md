@@ -33,6 +33,14 @@ E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF �
      数式は TeX のまま残し(文中は `` `$…$` ``、別行立ては `$$…$$` の単位)、ページでは `texmath.py` が MathML にする(要 `pip install latex2mathml`。読めない式はコードのまま)。
      本独自のマクロ(`\VHLS` など)は `macros.json` に書く。変換後に、原稿の `\caption` と説明文の数、囲み(aside・exercise)の数を章ごとに突き合わせる。
      pandoc が読むテキストは `data/src/_tex/` に残る(変換が落ちたときに見る)。
+   - **論文**(arXiv の LaTeX 原稿。REVTeX で確認)なら、何本かを1冊にまとめられる(1本=1章、補足資料は `sm02` のような別ページ)。
+     原稿は `https://arxiv.org/e-print/<id>`、版とライセンスは abs のページで確かめる(標準の nonexclusive-distrib は著者の著作権のまま。自分専用に限る)。
+     `papers.json` に `[{"page","tex","bbl"(原稿の外にあるとき),"source"}]` を書いて
+     `python -I -X utf8 $S/paper2chapter.py papers.json raw/tex` →
+     `python -I -X utf8 $S/latex2htmlbook.py raw/tex data/src --paper --supplement sm02=ch02 --chapters ch01 ch02 sm02 … --unnumbered sm02`。
+     題・著者・要旨、siunitx/physics/braket の命令、`thebibliography` を処理し、節 I/A・付録 A・式 (A1)/(S1) の番号を付ける。文献番号は小窓で開き、文献の一覧は訳さない。
+     `book.style.json` に、番号・文献リンク・数値と不確かさを変えない規則と、確度の言い方を保つ規則を足す(例: E091 の R009)。
+     変換後に、原稿の4文字以上の単語の数を分割後の単位と突き合わせ(本文の抜け)、リンクの行き先が同じ論文の中かを確かめる(ラベル名は論文どうしで重なる)。
    - ほかの形式なら、同じ JSONL(下記)を出す変換を先に書く。
    - **どの形式でも、分割の後に「中身が記号だけの単位」と変換の目印の漏れを数える**(FreeRTOS 本で、リンク先の目印だけの行が `[` という単位になり、訳の後で直した)。
 4. 費用の目安を伝える。約19万語で サブエージェント168体・約1,300万トークン・約27分(E091)。

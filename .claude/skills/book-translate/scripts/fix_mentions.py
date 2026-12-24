@@ -38,7 +38,9 @@ for g in gloss:
     if not hits:
         continue
     first = hits[0]["id"]
-    if not re.search(re.escape(en), tr[first], re.I):
+    # already glossed, perhaps with another form of the term ("fault-tolerant quantum computing" / "… computation")
+    glossed = any(re.search(re.escape(g["ja"]) + r"\s*[(（]\s*" + re.escape(f), tr[first], re.I) for f in forms)
+    if not glossed and not re.search(re.escape(en), tr[first], re.I):
         if g["ja"] in tr[first]:
             tr[first] = tr[first].replace(g["ja"], f"{g['ja']}({en})", 1)
             print(f"add    {first}: {g['ja']}({en})"); edits += 1
