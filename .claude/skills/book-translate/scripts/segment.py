@@ -43,7 +43,7 @@ class Seg(HTMLParser):
         self.cap: dict | None = None
         self.pending: list[str] = []   # element ids seen since the last block -> "anchors" of the next
 
-    BOXES = {"note", "tip", "warning", "caution", "important", "example"}   # admonition divs rendered as boxes
+    BOXES = {"note", "tip", "warning", "caution", "important", "example", "exercise"}   # admonition divs rendered as boxes
     CONTAINERS = {"div", "section", "ul", "ol", "li", "dl", "aside", "blockquote", "figure", "table", "tr"}
     SECT_LEVEL = {"chapter": 1, "foreword": 1, "preface": 1, "afterword": 1, "part": 1, "sect1": 2, "sect2": 3, "sect3": 4, "sect4": 5}
 

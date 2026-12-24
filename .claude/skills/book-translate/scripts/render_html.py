@@ -17,6 +17,10 @@ import html
 import json
 import re
 
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I leaves the script dir off the path
+from texmath import display_math, inline_math   # TeX math from LaTeX books -> MathML
+
 CSS = r"""
 :root{
   --paper:#fbfaf6; --ink:#22252a; --muted:#6a6f77; --rule:#dedad0; --accent:#245f8f; --box:#f1efe8; --code:#f3f2ee;
@@ -61,6 +65,7 @@ dd{margin:.2rem 0 0 1.4em}dd p{text-indent:0}
 aside{margin:2rem 0;padding:1rem 1.2rem;background:var(--box);border-radius:6px;font-size:.95rem}
 aside .aside-t{font-size:1rem;margin:0 0 .6rem}
 .note{margin:1.6rem 0;padding:.7rem 1rem;border-left:3px solid var(--accent);background:var(--box);border-radius:0 6px 6px 0;font-size:.95rem}
+.note.exercise{border-left-color:var(--muted);background:transparent;border:1px solid var(--rule);border-left:3px solid var(--muted)}
 .note-t{font-family:var(--sans);font-size:.75rem;font-weight:700;letter-spacing:.1em;color:var(--accent);margin-bottom:.2rem}
 .note p{text-indent:0}
 .example{margin:1.6rem 0}.example pre{margin-top:.3rem}
@@ -76,6 +81,9 @@ figure img{display:block;width:100%;height:auto;border-radius:4px;background:#ff
 figure img[width]{width:auto;max-width:100%;margin:0 auto}
 figcaption{font-family:var(--sans);font-size:.85rem;color:var(--muted);margin-top:.5rem;text-indent:0}
 pre{background:var(--code);padding:1rem;border-radius:6px;overflow-x:auto;font-family:var(--mono);font-size:.82rem;line-height:1.6;margin:1.2rem 0}
+.math{display:flex;align-items:center;gap:1rem;margin:1.2rem 0;overflow-x:auto}.math math{flex:1;font-size:1.1em}
+.math .eqno{color:var(--muted);font-family:var(--sans);font-size:.9rem;white-space:nowrap}
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math}
 code{font-family:var(--mono);font-size:.88em}
 sup a{font-family:var(--sans);font-size:.72em;color:var(--accent);text-decoration:none;padding:0 .1em}
 a{color:var(--accent);text-underline-offset:3px}
@@ -173,7 +181,9 @@ def resolve(href: str):
         return None, True, None       # anchor missing on this very page: plain text, not a jump to the top
     url =(f"{page}.html" if page != cur else "") + (f"#{uid}" if uid else "")
     peek = None
-    if tgt and page != cur and tgt.get("ja") is not None:
+    # a short paragraph (a reference entry, a footnote-like note) opens in the popup, on this page too
+    # (pp4fpgas keeps its reference list at the end of each chapter)
+    if tgt and tgt.get("ja") is not None:
         PEEKS[uid] = (tgt["ja"], tgt.get("en", "")); peek = uid
     return url or f"{page}.html", True, peek
 
@@ -195,7 +205,7 @@ def inline(s: str, fn_prefix="fn") -> str:
     s = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", s)
     s = re.sub(r"\[\^(\d+)\]", lambda m: f'<sup id="r{m.group(1)}"><a href="#{fn_prefix}{m.group(1)}" class="in fn">{m.group(1)}</a></sup>', s)
     s = re.sub(r"\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(([^)]+)\)", _link, s)
-    return re.sub(r"\x00(\d+)\x00", lambda m: f"<code>{codes[int(m.group(1))]}</code>", s)
+    return re.sub(r"\x00(\d+)\x00", lambda m: inline_math(codes[int(m.group(1))]) or f"<code>{codes[int(m.group(1))]}</code>", s)
 
 
 def en_inline(s: str) -> str:
@@ -231,6 +241,8 @@ def main():
     def tag_open(t, c):
         if t == "div" and c.get("dt") == "example":
             return t, '<div class="example">'
+        if t == "div" and c.get("dt") == "exercise":
+            return t, '<div class="note exercise"><div class="note-t">演習</div>'
         if t == "div":
             return t, '<div class="note"><div class="note-t">注記</div>'
         if t == "blockquote" and c.get("dt") == "epigraph":
@@ -278,7 +290,11 @@ def main():
                     first_heading = False
                 body.append(f'<h{lv} id="{u["id"]}" class="blk" tabindex="0">{inline(ja)}</h{lv}>{en}')
         elif k == "code":
-            body.append(f"<pre>{html.escape(u['text'])}</pre>")
+            mml, no = display_math(u["text"])
+            if mml:
+                body.append(f'<div class="math">{mml}' + (f'<span class="eqno">({no})</span>' if no else "") + "</div>")
+            else:
+                body.append(f"<pre>{html.escape(u['text'])}</pre>")
         elif k == "image":
             pass          # the <img> was written when its figure opened
         elif k == "cell":

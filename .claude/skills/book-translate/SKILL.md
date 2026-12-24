@@ -27,7 +27,14 @@ E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF �
      「***Figure N.M*** *説明*」を説明文として付け、引用を注記の囲みに、脚注を HTMLBook の形にする。画像は `data/src/images/` に手で写す。
      変換後に、原文の「Figure/Listing/Table N.M」と説明文の数を章ごとに突き合わせる。
      章をまたぐリンク(`ch02.md#25-…`)は `book.json` の `links.paths` に `{"ch02": "ch02.md"}` と書けばページ内に向く。
+   - **LaTeX の原稿**(章ごとの `\input` ファイル。例: KastnerRG/pp4fpgas)なら `scripts/latex2htmlbook.py`(要 pandoc と `pymupdf`。TeX は不要)で
+     `python -I -X utf8 $S/latex2htmlbook.py <repo> data/src --chapters pr01=preface ch01=intro … --unnumbered pr01 --bib all.bib --glossary glossary.tex --macros macros.json`。
+     LaTeX の代わりに、節・図・表・式の番号を振り、`\ref` を番号のリンクにする。コードは `\lstinputlisting` のファイルから入れる。
+     数式は TeX のまま残し(文中は `` `$…$` ``、別行立ては `$$…$$` の単位)、ページでは `texmath.py` が MathML にする(要 `pip install latex2mathml`。読めない式はコードのまま)。
+     本独自のマクロ(`\VHLS` など)は `macros.json` に書く。変換後に、原稿の `\caption` と説明文の数、囲み(aside・exercise)の数を章ごとに突き合わせる。
+     pandoc が読むテキストは `data/src/_tex/` に残る(変換が落ちたときに見る)。
    - ほかの形式なら、同じ JSONL(下記)を出す変換を先に書く。
+   - **どの形式でも、分割の後に「中身が記号だけの単位」と変換の目印の漏れを数える**(FreeRTOS 本で、リンク先の目印だけの行が `[` という単位になり、訳の後で直した)。
 4. 費用の目安を伝える。約19万語で サブエージェント168体・約1,300万トークン・約27分(E091)。
 
 以下 `S=<このスキル>/scripts`、`BR=<このスキル>/briefs`。Python は `python -I -X utf8`(-I は PYTHONIOENCODING を無視するので -X utf8 が要る)。
