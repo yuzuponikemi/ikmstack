@@ -22,6 +22,11 @@ E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF �
      図と別行立ての数式は**切り抜き画像**(訳さない。本文の文字と同じ大きさで表示)、本文中の数式は `` `…` ``(そのまま残す)になる。
      変換後に、PDF の「Figure N.M:」の数と `<figcaption>` の数を章ごとに突き合わせ、数章を英語のまま描画して目視する(下の §4 と同じ関門)。
      フォント名(本文・数式・図中の文字)と囲みの塗り色は本ごとに違うので、冒頭の定数を本に合わせる。
+   - **章ごとの Markdown**(GitHub で書かれた本。例: FreeRTOS/FreeRTOS-Kernel-Book)なら `scripts/md2htmlbook.py`(要 pandoc: `pypandoc_binary`)で
+     `python -I -X utf8 $S/md2htmlbook.py <repo> data/src ch01=ch01.md ch02=ch02.md …`。図・コード・表の直後の
+     「***Figure N.M*** *説明*」を説明文として付け、引用を注記の囲みに、脚注を HTMLBook の形にする。画像は `data/src/images/` に手で写す。
+     変換後に、原文の「Figure/Listing/Table N.M」と説明文の数を章ごとに突き合わせる。
+     章をまたぐリンク(`ch02.md#25-…`)は `book.json` の `links.paths` に `{"ch02": "ch02.md"}` と書けばページ内に向く。
    - ほかの形式なら、同じ JSONL(下記)を出す変換を先に書く。
 4. 費用の目安を伝える。約19万語で サブエージェント168体・約1,300万トークン・約27分(E091)。
 

@@ -161,7 +161,8 @@ class Seg(HTMLParser):
                 return
             href = a.get("href")
             self.link_stack.append(href)
-            self.buf.append("[")
+            if href is not None:          # a bare <a id> is only a link target: no "[" in the text
+                self.buf.append("[")
 
     def handle_endtag(self, tag):
         # pop to matching tag
