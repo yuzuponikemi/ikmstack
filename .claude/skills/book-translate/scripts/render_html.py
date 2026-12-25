@@ -19,6 +19,7 @@ import re
 
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I leaves the script dir off the path
+import guide as guide_mod
 from texmath import display_math, inline_math   # TeX math from LaTeX books -> MathML
 
 CSS = r"""
@@ -32,7 +33,7 @@ CSS = r"""
 :root[data-theme="dark"]{--paper:#17191c;--ink:#e4e2dc;--muted:#9da3ab;--rule:#34373c;--accent:#86b6dc;--box:#202328;--code:#1d2024;color-scheme:dark}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-:root{--fs:17.5px;--figk:.85;--side:0px;--lh:1.95;--measure:38rem;--bodyfont:var(--serif)}
+:root{--fs:17.5px;--figk:.85;--side:0px;--gut:0px;--lh:1.95;--measure:38rem;--bodyfont:var(--serif)}
 body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--bodyfont);font-size:var(--fs);line-height:var(--lh);
   font-feature-settings:"palt" 0;text-rendering:optimizeLegibility}
 .bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--paper);border-bottom:1px solid var(--rule);
@@ -81,7 +82,8 @@ figure img{display:block;width:100%;height:auto;border-radius:4px;background:#ff
 figure img[width]{width:auto;max-width:100%;margin:0 auto}
 /* --n = figure width / label size (fig_scale.py): labels come out at --figk of the body size, whatever the line width.
    Wide figures may stick out of the column, up to the window */
-figure img.fs{--w:min(calc(var(--fs)*var(--figk)*var(--n)),max(100%,calc(100vw - var(--side) - 4rem)));width:var(--w);max-width:none;margin-left:calc(50% - var(--w)/2)}
+figure img.fs{--w:min(calc(var(--fs)*var(--figk)*var(--n)),max(100%,calc(100vw - var(--side) - 4rem)));width:var(--w);max-width:none;
+  margin-left:calc(50% - var(--w)/2 + max(0px,var(--w) - max(100%,100vw - var(--side) - var(--gut) - 4rem))/2)}   /* --gut: the guide's column; wide figures use it too */
 figure img.cut{cursor:zoom-in}
 .zoomhint{display:none;font-family:var(--sans);font-size:.75rem;color:var(--muted);text-align:center;margin-top:.3rem}
 img.cut+.zoomhint{display:block}
@@ -267,9 +269,12 @@ def main():
         return t, {"table": '<div class="tbl"><table>', "tr": "<tr>", "ul": "<ul>", "ol": "<ol>", "li": "<li>", "dl": "<dl>", "aside": "<aside>", "blockquote": "<blockquote>",
                    "figure": "<figure>"}[t]
 
+    guide = guide_mod.Guide(re.sub(r"\.src\.jsonl$", ".guide.json", a.src), src)
+    map_at = None
     first_heading = True
     for u in src:
         k = u["kind"]
+        if map_at is None and k == "para": map_at = len(body)
         ja = tr.get(u["id"], u["text"]) if u["translate"] else u["text"]
         if k == "footnote":
             notes.append((u.get("footnote"), ja, u["text"]))
@@ -325,7 +330,7 @@ def main():
         elif k == "caption" and any(c["t"] == "table" for c in ctx):
             body.append(f'<caption><span class="blk" tabindex="0">{inline(ja)}</span>{en}</caption>')
         elif k == "caption":
-            body.append(f'<figcaption class="blk" tabindex="0">{inline(ja)}</figcaption>{en}')
+            body.append(f'<figcaption class="blk" tabindex="0">{inline(ja)}</figcaption>{en}' + (guide.fig(u["id"]) if guide else ""))
         elif k == "term":
             body.append(f'<dt class="blk" tabindex="0">{inline(ja)}</dt><dd class="en" lang="en">{en_inline(u["text"])}</dd>')
         elif k == "byline":
@@ -335,8 +340,10 @@ def main():
         else:
             wrap_dd = any(c["t"] == "dl" for c in ctx)
             p = f'<p class="blk" tabindex="0">{inline(ja)}</p>{en}'
+            if guide and k == "para": p = guide.para(u["id"], p)
             body.append(f"<dd>{p}</dd>" if wrap_dd else p)
     close_to(0)
+    if guide: body.insert(map_at, guide.head())
 
     note_html = ""
     if notes:
@@ -454,12 +461,13 @@ showBack();
         side_html = sb.build(json.load(open(a.toc, encoding="utf-8")), cur, book_title=a.book_title, home=a.back if a.back != "./" else "index.html")
         side_css, side_btn = sb.CSS, '<button type="button" class="side-btn" aria-label="目次を開く">☰ 目次</button>'
         js = js.replace("</script>", sb.JS + "</script>")
+    if guide: side_css += guide_mod.CSS; js = js.replace("</script>", guide_mod.JS + "</script>")
     doc = (f'<!doctype html><html lang="ja"><head><meta charset="utf-8">'
            f'<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
            f'<meta name="claude:viewport-fit-sides" content="cover">'
            f"<title>{html.escape(a.title)}</title>{FONTS}<style>{CSS}{side_css}</style></head><body>{side_html}"
            f'<div class="bar"><div class="in">{side_btn}<a href="{a.back}">← 表紙</a><span class="sp"></span>'
-           f'<label><input type="checkbox" id="sw"> 原文も表示</label>{PANEL}</div></div>'
+           f'<label><input type="checkbox" id="sw"> <span>原文<span class="opt">も表示</span></span></label>{guide_mod.SWITCH if guide else ""}{PANEL}</div></div>'
            f'<main><p class="lic">自分専用の訳({html.escape(a.license)})。段落をタップするとその段落の原文が出ます。</p>'
            + "\n".join(body) + note_html + pager + "</main>"
            + '<button type="button" id="backbtn" class="backbtn" hidden>← 戻る</button>'
