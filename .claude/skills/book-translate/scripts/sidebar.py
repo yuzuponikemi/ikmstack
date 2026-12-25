@@ -97,7 +97,9 @@ def build(toc, current, book_title="自分用和訳", home="index.html"):
             out.append(f'<div class="pt">{html.escape(e["title"])}</div>'); continue
         here = e["c"] == current
         base = "" if here else e["href"]
-        no = f'<span class="no">{e["no"]}</span>' if e.get("no") else ""
+        no = f'<span class="no">{html.escape(e["no"])}</span>' if e.get("no") else ""
+        if no and not e["no"].isdigit():   # a label such as "付録A" fills the column: add a gap
+            no = no.replace('class="no"', 'class="no" style="margin-right:.5em"', 1)
         items = "".join(f'<li class="l{h["lv"]}"><a href="{base}#{h["id"]}">{html.escape(h["t"])}</a></li>' for h in e["heads"])
         out.append(f'<details{" open" if here else ""} class="{"cur" if here else ""}"><summary>'
                    f'<a href="{e["href"]}"{" aria-current=\"page\"" if here else ""}>{no}{html.escape(e["title"])}</a></summary>'

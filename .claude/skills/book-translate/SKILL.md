@@ -44,7 +44,7 @@ E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF �
      図は説明文の数だけでなく、**画像の枚数**も原稿の `\includegraphics` と突き合わせる(1つの図に2枚あることがある)。
      SVG の図がある原稿は、変換後に `python -X utf8 $S/svg_fit.py data/src/images --pdf <原稿の図の PDF>` を回す(用紙からはみ出た図の端がブラウザで切れるため)。変換し直したら、もう一度回す。
    - ほかの形式なら、同じ JSONL(下記)を出す変換を先に書く。
-   - **どの形式でも、分割の後に「中身が記号だけの単位」と変換の目印の漏れを数える**(FreeRTOS 本で、リンク先の目印だけの行が `[` という単位になり、訳の後で直した)。
+   - **どの形式でも、分割の後・訳す前に `check_units.py` を回す**(§1)。
 4. 費用の目安を伝える。約19万語で サブエージェント168体・約1,300万トークン・約27分(E091)。
 
 以下 `S=<このスキル>/scripts`、`BR=<このスキル>/briefs`。Python は `python -I -X utf8`(-I は PYTHONIOENCODING を無視するので -X utf8 が要る)。
@@ -56,10 +56,16 @@ E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF �
   - 1行1単位 `{"id","kind","level","text","translate","ctx"}`。`ctx` は構造(箇条書き・表・注記・図など)で、ページの組み直しに使う。
     説明文の無い図(PDF から切り抜いた数式など)は `kind: "image"`(訳さない単位)になる。
   - 分割をやり直すときは `--keep-ids data/<ch>.src.old.jsonl` で既存の単位 ID を保つ(訳文の対応が崩れない)。
+- **関門: 変換の残りが無いか。** `python -I -X utf8 $S/check_units.py`(引数なしで `data/*.src.jsonl` の全部。`ch03 ch04` のように章も選べる)
+  - 章ごとに、中身が記号だけの単位(`symbol`。例: `[`)と、文に残った TeX(`tex`。`&` の区切り・`\begin` などの命令・`c|l` のような列の指定)を数え、単位の ID を出す。
+    終了コードは 0 = 無し、1 = 見つかった、2 = 調べる対象が無い。
+  - 見つかったら、変換スクリプトか原稿を直して分割し直す。文中のコード・数式・URL・普通の文の `&`・表のセルの「-」は数えない。
+    `&` が1つだけで、ほかに表の跡が無い行(`a & b`)は普通の文と区別できないので出ない。
 - 節ごとの束: `python -I -X utf8 $S/tx.py batch data/<ch>.src.jsonl data/<ch>.batches.json`
 - 担当: `python -I -X utf8 $S/make_assign.py <ch> --target 4500` → `data/<ch>.assign_<k>.json`(`ids` が担当範囲の正本)
 - 本全体の初期値: `data/book.glossary.json` に `[]`、`data/book.style.json` に `assets/style_base.json` をコピー(本に合わせて足す)、
   `data/book.json` を `assets/book.example.json` にならって書く(章の順・部の名前・ライセンス表記)。
+  付録の番号を目次に出すときは、`labels` に `{"appa": "付録A"}`、`labeled` に `["appa"]` と書く。
 
 ## 2. 訳す(ワークフロー1本)
 

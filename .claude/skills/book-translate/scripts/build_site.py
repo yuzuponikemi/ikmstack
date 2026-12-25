@@ -5,8 +5,10 @@ Usage (from the work dir): python -I -X utf8 <skill>/scripts/build_site.py <site
 The template's <ol class="toc">…</ol> block is replaced; everything else in it is kept.
 Book layout comes from data/book.json:
   {"title": "...", "license": "...", "order": ["foreword", "pr01", "part1", "ch01", ...],
-   "parts": {"part1": "第I部 …"}, "labels": {"foreword": "序文"}, "unnumbered": ["ch26"]}
-Pages named chNN get chapter number NN unless listed in "unnumbered".
+   "parts": {"part1": "第I部 …"}, "labels": {"foreword": "序文"}, "unnumbered": ["ch26"],
+   "labeled": ["appa"]}
+Pages named chNN get chapter number NN unless listed in "unnumbered". Pages listed in "labeled" show
+their "labels" text (e.g. "付録A") in the number column of both tables of contents (cover and sidebar).
 A part (partN) is a heading in the TOC; when its source has text beyond the title (the SRE book's
 part intros run up to ~1,200 words and a figure), it also gets a page, listed right under it."""
 import html, json, os, re, shutil, subprocess, sys
@@ -17,6 +19,9 @@ tmpl = sys.argv[2] if len(sys.argv) > 2 else os.path.join(S, "..", "assets", "in
 CFG = json.load(open("data/book.json", encoding="utf-8"))
 ORDER, PARTS, LABEL = CFG["order"], CFG.get("parts", {}), CFG.get("labels", {})
 UNNUM = set(CFG.get("unnumbered", []))
+LABELED = set(CFG.get("labeled", []))
+if LABELED - LABEL.keys():
+    sys.exit(f'book.json: "labeled" pages without a "labels" entry: {sorted(LABELED - LABEL.keys())}')
 BOOK = ["--book-title", CFG.get("title", "自分用和訳")] + (["--license", CFG["license"]] if CFG.get("license") else [])
 load = lambda p: [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
 def has_body(c):   # a part page with more than its title
@@ -26,6 +31,9 @@ os.makedirs(f"{site}/images", exist_ok=True)
 for f in os.listdir("data/src/images"):
     shutil.copy(f"data/src/images/{f}", f"{site}/images/{f}")
 toc = []
+def toc_no(c):   # what the number column shows: chapter number, label, or nothing
+    if c in LABELED: return LABEL[c]
+    return str(int(c[2:])) if c.startswith("ch") and c not in UNNUM else None
 def title_of(c):
     src = load(f"data/{c}.src.jsonl"); tr = {r["id"]: r["ja"] for r in load(f"data/{c}.B.jsonl")}
     h = next(u for u in src if u["kind"] == "heading")
@@ -46,8 +54,7 @@ for c in ORDER:
         if c in pages:
             book.append({"type": "ch", "c": c, "href": f"{c}.html", "no": None, "title": "この部について", "heads": heads_of(c)})
     elif c in pages:
-        no = str(int(c[2:])) if c.startswith("ch") and c not in UNNUM else None
-        book.append({"type": "ch", "c": c, "href": f"{c}.html", "no": no, "title": plain(title_of(c)[0]), "heads": heads_of(c)})
+        book.append({"type": "ch", "c": c, "href": f"{c}.html", "no": toc_no(c), "title": plain(title_of(c)[0]), "heads": heads_of(c)})
 toc_path = "data/book.toc.json"
 json.dump(book, open(toc_path, "w", encoding="utf-8"), ensure_ascii=False)
 # Links between pages: book.json "links": {"base": "https://site", "paths": {"ch03": "/book/embracing-risk"}}
@@ -80,7 +87,7 @@ for i, c in enumerate(pages):
     if i < len(pages) - 1: cmd += ["--next", f"{pages[i+1]}.html"]
     subprocess.run(cmd, check=True, capture_output=True)
     sub = f"約{round(words, -1):,}語"
-    toc.append((c, no, t, sub))
+    toc.append((c, toc_no(c), t, sub))
 have = {c for c, *_ in toc}
 items = []
 for c in ORDER:
@@ -94,7 +101,8 @@ for c in ORDER:
     row = next((r for r in toc if r[0] == c), None)
     if row:
         _, no, t, sub = row
-        items.append(f'<li><span class="no">{no or ""}</span><div><a class="t" href="{c}.html">{html.escape(t)}</a>'
+        style = ' style="white-space:nowrap"' if c in LABELED else ""   # a label is wider than a number
+        items.append(f'<li><span class="no"{style}>{html.escape(no or "")}</span><div><a class="t" href="{c}.html">{html.escape(t)}</a>'
                      f'<div class="sub">{sub}</div></div></li>')
     else:
         items.append(f'<li class="later"><span class="no"></span><div><span class="t">{c}</span><div class="sub">未訳</div></div></li>')
