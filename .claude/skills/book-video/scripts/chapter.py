@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""本の解説動画の、機械的な工程。作業フォルダ <W>(git 管理外)で回す。
+
+  chapter.py setup                       <W>/video を用意する(npm install、効果音と BGM、立ち絵)
+  chapter.py prep   ch09                 訳文から units.txt と glossary.json を作る
+  chapter.py script ch09                 台本を検査し、lines.txt と readings.tsv を作る
+  chapter.py voice  ch09                 音声と timing.json を作る
+  chapter.py board  ch09                 図と演出を検査する
+  chapter.py build  ch09 [--until 秒]    動画を書き出し、点検用の一覧を作り、deliver へ置く
+
+<W>/book.json の例は assets/book.example.json。章のデータは <W>/chapters/<章>/。
+"""
+import argparse
+import json
+import math
+import shutil
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("step", choices=["setup", "prep", "script", "voice", "board", "build"])
+ap.add_argument("chapter", nargs="?")
+ap.add_argument("--work", default=".")
+ap.add_argument("--until", type=float)
+a = ap.parse_args()
+W = Path(a.work).expanduser().resolve()
+B = json.loads((W / "book.json").read_text())
+ch = a.chapter
+d = W / "chapters" / (ch or "")
+READ = d / "readings.json"
+
+
+def path(key):
+    return Path(B[key]).expanduser() if B.get(key) else None
+
+
+def run(*cmd, **kw):
+    r = subprocess.run([str(c) for c in cmd], **kw)
+    if r.returncode:
+        raise SystemExit(r.returncode)
+
+
+def jsonl(p):
+    return [json.loads(x) for x in Path(p).read_text().splitlines() if x.strip()]
+
+
+def setup():
+    v = W / "video"
+    shutil.copytree(HERE.parent / "video", v, dirs_exist_ok=True, ignore=shutil.ignore_patterns("node_modules", "public"))
+    if not (v / "node_modules").exists():
+        run("npm", "ci", "--no-fund", "--no-audit", cwd=v)
+    run("npx", "tsc", "--noEmit", cwd=v)
+    if not (v / "public/sounds/bgm.wav").exists():
+        run("uv", "run", "-q", "--with", "numpy", "python", HERE / "make_sounds.py", v)
+    psd = B.get("psd") or {}
+    if psd and not (v / "public/chars/manifest.json").exists():
+        run("uv", "run", "-q", "--with", "psd-tools[composite]", "python", "-I", HERE / "export_chars.py", v,
+            Path(psd["Zundamon"]).expanduser(), Path(psd["Metan"]).expanduser())
+    try:
+        urllib.request.urlopen("http://localhost:50021/version", timeout=3)
+        engine = "動いている"
+    except OSError:
+        engine = "止まっている(VOICEVOX を起動する。Mac: open -g -a VOICEVOX)"
+    print("立ち絵:", "あり" if (v / "public/chars/manifest.json").exists() else "無し(仮の絵になる)", "/ VOICEVOX:", engine,
+          "/ 空き", shutil.disk_usage(W).free // 10**9, "GB")
+
+
+def prep():
+    src = path("source")
+    units = jsonl(src / f"{ch}.src.jsonl")
+    ja = {u["id"]: u["ja"] for u in jsonl(src / f"{ch}.B.jsonl")}
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / "units.txt", "w") as f:
+        for u in units:
+            text = ja.get(u["id"]) or u.get("text") or ""   # 訳さない単元(コードなど)は原文のまま
+            if text.strip():
+                f.write(f"[{u['id']}] ({u['kind']}{u.get('level') or ''}) {text}\n\n")
+    shutil.copy(src / f"{ch}.src.jsonl", d / "source.jsonl")
+    g = json.loads(path("glossary").read_text()) if B.get("glossary") else []
+    sub = [{k: e[k] for k in ("en", "ja", "note") if e.get(k)} for e in g if ch in (e.get("chapters") or [])]
+    (d / "glossary.json").write_text(json.dumps(sub, ensure_ascii=False, indent=0))
+    heads = [f"{'  ' * ((u.get('level') or 1) - 1)}{ja.get(u['id'], u.get('text'))}" for u in units if u["kind"] == "heading"]
+    print(ch, len(units), "単元", sum(map(len, ja.values())), "字", len(sub), "語\n" + "\n".join(heads))
+
+
+def merge_spoken():
+    """本全体の readings.json と、全部の章の spoken_add.json を合わせて、この章用の readings.json を作る。
+    共有のファイルには書かない(章を並行して進めても、書き込みがぶつからない)。"""
+    r = json.loads((W / "readings.json").read_text()) if (W / "readings.json").exists() else {}
+    r.setdefault("spoken", {}); r.setdefault("dict", [])
+    for f in [*sorted(W.glob("chapters/*/spoken_add.json")), d / "spoken_add.json"]:
+        if f.exists():
+            r["spoken"].update(json.loads(f.read_text()))
+    (d / "readings.json").write_text(json.dumps(r, ensure_ascii=False, indent=1))
+    return r["spoken"]
+
+
+def script():
+    allow = ",".join([*B.get("allow", ["Google", "API", "CI", "OS", "CPU", "C"]), *merge_spoken()])
+    r = subprocess.run(["python3", str(HERE / "check_script.py"), str(d / "script.json"), str(d / "units.txt"), "--chars", B.get("chars", "6500-7500"), "--allow", allow])
+    with open(d / "lines.txt", "w") as f:
+        run("python3", HERE / "number_lines.py", d / "script.json", stdout=f)
+    if r.returncode:
+        raise SystemExit(1)
+    run("python3", HERE / "readings.py", d / "script.json", d / "readings.tsv", "--readings", READ)
+
+
+def voice():
+    merge_spoken()
+    run("python3", HERE / "synth.py", d / "script.json", d / "raw.mp3", "--voices", B.get("voices", "Zundamon=3,Metan=2"),
+        "--readings", READ, "--timing", d / "timing.json")
+    run("ffmpeg", "-y", "-loglevel", "error", "-i", d / "raw.mp3", "-af", "loudnorm=I=-16:TP=-1.5", "-ar", "48000", "-b:a", "160k", d / "voice.mp3")
+
+
+def board():
+    run("python3", HERE / "check_board.py", d / "timing.json", d / "visuals.json", d / "direction.json")
+
+
+def build():
+    # 途中で止まったときに、前の動画や点検用の一覧を新しいものと取り違えないよう、先に消す
+    for f in [d / f"{B.get('prefix', '')}{ch}{'_part' if a.until else ''}.mp4", *d.glob("sheet_*.jpg")]:
+        f.unlink(missing_ok=True)
+    board()
+    title = json.loads((d / "script.json").read_text())["title"]
+    num, _, name = title.partition(" ")
+    if not name:
+        num, name = "", title
+    part = "_part" if a.until else ""
+    props = d / f"{ch}{part}.json"
+    video = W / "video"
+    run("python3", HERE / "prepare.py", d / "timing.json", d / "voice.mp3", props, "--video", video, "--title", name, "--book", f"{B['title']}　{num}".strip(),
+        "--visuals", d / "visuals.json", "--direction", d / "direction.json", *(["--until", a.until] if a.until else []))
+    out = d / f"{B.get('prefix', '')}{ch}{part}.mp4"
+    t = time.time()
+    run("npx", "remotion", "render", "src/index.ts", "Dialogue", out, f"--props={props}", "--log=error", "--crf=23", cwd=video)
+    print(f"書き出し {time.time() - t:.0f}秒  {out.stat().st_size / 1e6:.0f}MB")
+    # 点検用: 各図が出そろった最後のコマの板書だけを切り出し、番号順に並べる(左上から右へ、12枚で1枚)
+    p = json.loads(props.read_text())
+    ends = [v["from"] for v in p["visuals"][1:]] + [p["duration"]]
+    shots = d / "shots"
+    shutil.rmtree(shots, ignore_errors=True)
+    shots.mkdir()
+    for f in d.glob("sheet_*.jpg"):
+        f.unlink()
+    for i, e in enumerate(ends):
+        run("ffmpeg", "-y", "-loglevel", "error", "-ss", f"{max(0, e - 0.15):.2f}", "-i", out, "-frames:v", "1", "-vf", "scale=960:-1", shots / f"{i:03d}.jpg")
+    run("ffmpeg", "-y", "-loglevel", "error", "-i", shots / "%03d.jpg", "-vf", "crop=600:410:180:5,tile=3x4:padding=8", d / "sheet_%02d.jpg")
+    print("点検:", math.ceil(len(ends) / 12), "枚の sheet_*.jpg(1枚に図12個、左上から番号順)")
+    if B.get("deliver") and not a.until:
+        out_dir = path("deliver")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy(out, out_dir / out.name)
+        print("置いた:", out_dir / out.name)
+
+
+if a.step != "setup" and not ch:
+    ap.error("章の ID が要る")
+{"setup": setup, "prep": prep, "script": script, "voice": voice, "board": board, "build": build}[a.step]()

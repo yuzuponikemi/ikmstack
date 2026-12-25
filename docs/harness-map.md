@@ -19,7 +19,7 @@ distrust-by-construction / エントロピー最小)。改訂手順は harness-e
 
 <!-- gen:harness-map:summary:start -->
 
-スキル **22** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **28**
+スキル **23** / エージェント **1** / 規約ルール **24**(うち実行時強制 13) / pre-commit 関門 **8** / tools **28**
 
 <!-- gen:harness-map:summary:end -->
 
@@ -153,6 +153,7 @@ runbook-review / dr-audit)と改訂手順(harness-edit)で守る。
 | スキル | 一言(description 冒頭) |
 |---|---|
 | [book-translate](../.claude/skills/book-translate/SKILL.md) | Translate a whole English technical book into readable Japanese for the requester's own reading, and build a b… |
+| [book-video](../.claude/skills/book-video/SKILL.md) | Turn a chapter of a (translated) technical book into a ~20-minute Japanese explainer video in the "Zundamon x… |
 | [course-build](../.claude/skills/course-build/SKILL.md) | 任意の知識体系(自分たちの装置・システム・資格試験・学問分野)を、単元ごとの章別 HTML 学習ページ(各章にインタラクティブ図 3〜5 個・題材の数値での計算例・確認問題 8 問以上)と入口ページからなる学習コースに仕… |
 | [dr-audit](../.claude/skills/dr-audit/SKILL.md) | レポートの事実・数値を独立検証する。 |
 | [dr-collect](../.claude/skills/dr-collect/SKILL.md) | Search for sources against a sub-question ledger and fill the source + claim ledgers as you read — recording r… |
