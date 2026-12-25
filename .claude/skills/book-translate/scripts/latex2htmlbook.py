@@ -128,6 +128,13 @@ def code_block(src):
     return f" CODEBLOCK{len(CODE) - 1}X "
 
 
+def svg_label(t):
+    """a label written for LaTeX, shown as plain text: "\\small In[i]" -> "In[i]", "$\\log_2(N)$" -> "log₂(N)" """
+    t = re.sub(r"\\(?:tiny|scriptsize|footnotesize|small|normalsize|large)\b\s*", "", t)
+    t = re.sub(r"\$([^$]*)\$", r"\1", t).replace("\\log_2", "log₂")
+    return re.sub(r"\\([%#&_])", r"\1", t)
+
+
 def graphic(name):
     """-> path under images/ (png for PDFs, svg as is)"""
     base = name[:-4] if name.endswith((".pdf", ".png", ".svg", ".jpg")) else name
@@ -136,6 +143,7 @@ def graphic(name):
             dst = os.path.basename(cand)
             svg = open(f"{R}/{cand}", encoding="utf-8").read().replace("\\_", "_")   # text meant for LaTeX (pdf_tex)
             svg = re.sub(r"<!DOCTYPE[^>\[]*(\[[^\]]*\])?\s*>", "", svg)   # Artifact pages refuse DTDs in SVG files
+            svg = re.sub(r"(?<=>)[^<>]*[$\\][^<>]*(?=<)", lambda m: svg_label(m.group(0)), svg)
             open(f"{A.out}/images/{dst}", "w", encoding="utf-8").write(svg); return dst
     for ext in (".png", ".jpg"):
         for cand in (base + ext, f"images/{os.path.basename(base)}{ext}"):
