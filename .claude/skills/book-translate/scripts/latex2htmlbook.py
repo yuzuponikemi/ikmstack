@@ -193,6 +193,7 @@ for ch in A.chapters:
     t = "\n".join(strip_line(l) for l in t.split("\n"))
     t = sub_cmd(t, "lstinputlisting", listing, opt=True)
     t = lstinline(t)
+    t = re.sub(r"\\(begin|end)\{(table|figure)\*\}", r"\\\1{\2}", t)      # pandoc drops the caption of a table*
     t = sub_cmd(t, "note", lambda a, o: "")
     for k in ("gls", "Gls", "glspl", "Glspl"):
         t = sub_cmd(t, k, lambda a, o, k=k: GLS.get(a[0], a[0]) + ("s" if k.endswith("pl") else ""))
@@ -303,7 +304,7 @@ for ch in A.chapters:
                 while k >= 0 and out[k].strip() == "":
                     k -= 1
                 if k >= 0 and out[k].lstrip().startswith(("\\section", "\\subsection", "\\subsubsection", "\\chapter")):
-                    out.insert(k, f"\\hypertarget{{{lab}}}{{}}\n")
+                    out.insert(k, f"\n\n\\hypertarget{{{lab}}}{{}}\n")
                 else:
                     out.append(f"\\hypertarget{{{lab}}}{{}}")
     out.append(t[i:])
@@ -369,6 +370,18 @@ def to_htmlbook(h):
     h = re.sub(r'((?:<a id="[^"]+"></a>\s*)+)</p>\s*(?=<pre data-math|<figure|<table|<div[^>]*>\s*<(?:figure|table))', r'</p>\n\1', h)
     # reference entries of a paper (paper2chapter.py): segment.py keeps them untranslated
     h = re.sub(r'<a id="(ref-[^"]+)"></a>\s*<p>\s*BIBENTRY\s*', r'<p id="\1" data-type="bibentry">', h)
+    # segment.py keeps one image per figure: the images before the last become figures of their own
+    def split_images(m):
+        body = m.group(2); ims = list(re.finditer(r"<img[^>]*>", body))
+        if len(ims) < 2: return m.group(0)
+        out, i = [], 0
+        for k in ims[:-1]:
+            out.append(re.sub(r"<p>\s*$", "", body[i:k.start()]) + f"<figure>{k.group(0)}</figure>"); i = k.end()
+        rest = re.sub(r"^\s*</p>", "", body[i:])
+        j = rest.index("<img"); lead = rest[:j]
+        if lead.count("<p>") > lead.count("</p>"): lead = re.sub(r"<p>\s*$", "", lead); rest = re.sub(r"(<img[^>]*>)\s*</p>", r"\1", rest, count=1); j = rest.index("<img")
+        return "".join(out) + lead + m.group(1) + rest[j:] + "</figure>"
+    h = re.sub(r"(<figure[^>]*>)(.*?)</figure>", split_images, h, flags=re.S)
     # images inside paragraphs of a figure
     h = re.sub(r'<figure>\s*<p>\s*(<img[^>]*>)\s*</p>', r'<figure>\1', h)
     h = re.sub(r'src="images/', 'src="images/', h)

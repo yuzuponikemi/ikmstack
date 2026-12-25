@@ -3,10 +3,11 @@
 so several papers become one "book" (one paper = one chapter, supplements get their own page).
 Usage: python -I -X utf8 paper2chapter.py <papers.json> <out dir>
   papers.json: [{"page": "ch01", "tex": "raw/2406.12247/main.tex", "bbl": "raw/…/Main.bbl" (optional: the
-                 bibliography when it is not inside the .tex), "source": "arXiv:2406.12247v2"}, …]
+                 bibliography when it is not inside the .tex; a .bib works too), "source": "arXiv:2406.12247v2"}, …]
 Writes <out dir>/<page>.tex with the figures copied to <out dir>/<page>-<name>.<ext>. What it does:
 - title / authors / affiliations / abstract -> \\chapter, a by-line, an "abstract" box; acknowledgments -> a section
-- \\newcommand macros of the preamble are expanded; siunitx (\\qty \\SI \\si \\num) becomes "399 nm" in text and
+- \\newcommand macros (with or without arguments) are expanded; siunitx (\\qty \\SI \\si \\num, ranges, spelled-out
+  units such as \\giga\\hertz) becomes "399 nm" in text and
   "399\\,\\mathrm{nm}" in math; braket / physics (\\ket \\bra \\qty(…) \\ab(…)) become \\left…\\right
 - \\cite{a,b} -> "[1, 2]" with links; the .bbl entries become a References section (BIBENTRY paragraphs, which
   segment.py leaves untranslated); author lists over 10 names are cut to "first author et al."
@@ -68,6 +69,19 @@ def split_math(t):
     return out + [(False, t[i:])]
 
 
+PREFIX = {"giga": "G", "mega": "M", "kilo": "k", "milli": "m", "micro": "μ", "nano": "n", "pico": "p", "femto": "f", "centi": "c", "tera": "T"}
+UNIT = {"hertz": "Hz", "second": "s", "kelvin": "K", "watt": "W", "volt": "V", "ampere": "A", "meter": "m", "metre": "m", "gram": "g",
+        "tesla": "T", "ohm": "Ω", "farad": "F", "henry": "H", "joule": "J", "decibel": "dB", "radian": "rad", "hour": "h", "minute": "min",
+        "day": "d", "degree": "°", "celsius": "°C", "degreeCelsius": "°C", "percent": r"\%", "bit": "bit", "byte": "B", "pascal": "Pa", "bar": "bar"}
+
+
+def unit_words(u):
+    """\\giga\\hertz -> GHz; \\per\\second -> /s. Units written as symbols (\\kHz, nm) are left to the callers"""
+    u = re.sub(r"\\(" + "|".join(PREFIX) + r")\s*(?=\\(?:" + "|".join(UNIT) + r")(?![A-Za-z]))", lambda m: PREFIX[m.group(1)], u)
+    u = re.sub(r"\\per(?![A-Za-z])\s*", "/", u)
+    return re.sub(r"\\(" + "|".join(sorted(UNIT, key=len, reverse=True)) + r")(?![A-Za-z])\s*", lambda m: UNIT[m.group(1)], u)
+
+
 def unit_text(u):
     u = re.sub(r"\\micro\s*|\\mu\s*", "μ", u)
     u = re.sub(r"\^\{?(-?\d+)\}?", lambda m: m.group(1).translate(SUP), u)
@@ -83,11 +97,23 @@ def unit_math(u):
 
 def units(t, math, siunitx_qty):
     def q(a, o):
-        if math: return a[0] + ("" if a[1].strip() == r"\%" else r"\,") + unit_math(a[1])
-        return a[0] + (r"\%" if a[1].strip() == r"\%" else "~" + unit_text(a[1]))
+        u = unit_words(a[1]).strip()
+        if math:
+            if u == "°": return a[0] + r"^\circ "
+            return a[0] + ("" if u == r"\%" else r"\,") + unit_math(u.replace("μ", r"\mu ").replace("Ω", r"\Omega "))
+        n = a[0].strip()
+        if u in (r"\%", "°"): return n + u
+        return n + ("-" if o and "quantity-product" in o and "-" in o.split("quantity-product")[1] else "~") + unit_text(u)
+    def rng(a, o):
+        u = unit_words(a[2]).strip()
+        return f"{a[0]}{u} to {a[1]}{u}" if u in (r"\%", "°") else f"{a[0]} to {q([a[1], a[2]], None)}"
+    def si(a, o):
+        u = unit_words(a[0]).strip()
+        return unit_math(u.replace("μ", r"\mu ")) if math else (u if u == r"\%" else unit_text(u))
+    for n in ("SIrange", "qtyrange"): t = cmd(t, n, rng, 3, opt=True)
     t = cmd(t, "SI", q, 2, opt=True)
     if siunitx_qty: t = cmd(t, "qty", q, 2, opt=True)
-    t = cmd(t, "si", lambda a, o: unit_math(a[0]) if math else (r"\%" if a[0].strip() == r"\%" else unit_text(a[0])))
+    t = cmd(t, "si", si)
     return cmd(t, "num", lambda a, o: a[0])
 
 
@@ -114,6 +140,7 @@ def math_fix(t):
 
 def math_and_units(t, siunitx_qty):
     # "$\SI{556}{nm}$": a formula that is only a quantity reads better as text
+    t = re.sub(r"\\\(\s*(\\(?:SI|qty|num)\{[^{}]*\}(?:\{[^{}]*\})?)\s*\\\)", r"$\1$", t)
     t = re.sub(r"\$\s*(\\(?:SI|qty|num)\{[^{}]*\}(?:\{(?:[^{}]|\{[^{}]*\})*\})?)\s*\$",
                lambda m: m.group(1) if siunitx_qty or not m.group(1).startswith("\\qty") else m.group(0), t)
     return "".join(math_fix(units(p, True, siunitx_qty)) if is_m else units(p, False, siunitx_qty) for is_m, p in split_math(t))
@@ -145,10 +172,79 @@ def bib_entries(b):
         s = cmd(s, "href@noop", lambda a, o: a[1], 2)
         s = cmd(s, "Eprint", lambda a, o: rf"\href{{{a[0]}}}{{{a[1]}}}", 2)
         s = cmd(s, "href", lambda a, o: rf"\href{{{a[0].strip()}}}{{{a[1]}}}", 2)
+        s = re.sub(r"\\href\{([^{}]*)\}\{\s*\}\s*", r"\\href{\1}{\1}, ", s)      # a link without text shows its URL
         s = cmd(s, "phantom", lambda a, o: ""); s = cmd(s, "rule", lambda a, o: "", 2, opt=True)
         s = cmd(s, "ensuremath", lambda a, o: f"${a[0]}$")
         res.append((key.strip(), re.sub(r"\s+", " ", s).strip().rstrip(".") + "."))
     return res
+
+
+def bib_database(b, cited):
+    """a .bib file -> [(key, plain LaTeX)] for the cited keys, in citation order (REVTeX's unsorted style, plus the title)"""
+    E = {}
+    for m in re.finditer(r"@(\w+)\s*\{\s*([^,\s{}]+)\s*,", b):
+        if m.group(2) in E or m.group(2) not in cited: continue
+        body, _ = arg(b, b.index("{", m.start())); body = body.split(",", 1)[1]
+        f, i = {}, 0
+        while True:
+            k = re.compile(r"\s*,?\s*([A-Za-z_-]+)\s*=\s*").match(body, i)
+            if not k: break
+            i = k.end()
+            if body[i:i + 1] == "{": v, i = arg(body, i)
+            elif body[i:i + 1] == '"': j = body.index('"', i + 1); v, i = body[i + 1:j], j + 1
+            else: v = re.match(r"[^,}\s]*", body[i:]).group(0); i += len(v)
+            f[k.group(1).lower()] = re.sub(r"\s+", " ", v).strip()
+        E[m.group(2)] = f
+    def names(a):
+        out = []
+        for n in re.split(r"\s+and\s+", a):
+            if n == "others": out.append(None); continue
+            if n.startswith("{") and n.endswith("}"): out.append(n[1:-1]); continue
+            last, _, first = n.partition(",") if "," in n else (n.rpartition(" ")[2], ",", n.rpartition(" ")[0])
+            ini = [w if w.endswith(".") else " ".join(c + "." for c in w) if len(w) <= 3 and w.isalpha() and w.isupper()
+                   else "-".join(x[0] + "." for x in w.split("-") if x) for w in re.split(r"[\s~]+", first.strip()) if w]
+            out.append(" ".join([" ".join(ini), last.strip()]).strip())
+        if None in out or len(out) > 10: return out[0] + r" \emph{et al.}"
+        return out[0] if len(out) == 1 else (" and ".join(out) if len(out) == 2 else ", ".join(out[:-1]) + ", and " + out[-1])
+    res = []
+    for k in cited:
+        if k not in E: continue
+        f = E[k]; p = [names(f["author"])] if f.get("author") else []
+        if f.get("title"): p.append(f["title"])
+        j = f.get("journal") or f.get("booktitle") or f.get("howpublished") or f.get("publisher") or ""
+        if f.get("booktitle"): j = "in \\emph{" + j + "}"
+        if f.get("volume"): j += r" \textbf{" + f["volume"] + "}"
+        pg = f.get("pages") or ""
+        s = ", ".join(x for x in p + [", ".join(x for x in (j, pg) if x)] if x) + (f" ({f['year']})" if f.get("year") else "") + "."
+        url = f"https://doi.org/{f['doi']}" if f.get("doi") else (f.get("url") or "")
+        if not url and (m := re.search(r"arXiv:(\d{4}\.\d{4,5})", j)): url = "https://arxiv.org/abs/" + m.group(1)
+        if url: s = s[:-1] + rf", \href{{{url}}}{{{url.split('doi.org/')[-1]}}}."
+        s = re.sub(r"\\ifmmode.*?\\else\s*(.*?)\\fi\s*(?:\{\})?", r"\1", s)
+        s = cmd(s, "url", lambda a, o: rf"\href{{{a[0]}}}{{{a[0]}}}")
+        res.append((k, s))
+    return res
+
+
+def macros_of(t):
+    """\\newcommand definitions -> [(name, number of arguments, body)]"""
+    res = []
+    for m in re.finditer(r"\\newcommand\*?\s*\{?\\([A-Za-z]+)\}?\s*(?:\[(\d)\])?\s*(?=\{)", t):
+        res.append((m.group(1), int(m.group(2) or 0), arg(t, m.end())[0]))
+    return res
+
+
+def drop_macro_defs(t):
+    pat = re.compile(r"\\newcommand\*?\s*\{?\\[A-Za-z]+\}?\s*(?:\[\d\])?\s*(?=\{)")
+    while (m := pat.search(t)): t = t[:m.start()] + t[arg(t, m.end())[1]:]
+    return t
+
+
+def expand(t, macros):
+    for _ in range(3):                      # macros may use each other
+        for k, n, v in macros:
+            if n: t = cmd(t, k, lambda a, o, v=v: re.sub(r"#(\d)", lambda m: a[int(m.group(1)) - 1], v), n)
+            else: t = re.sub(r"\\" + k + r"(?![A-Za-z])\s?", lambda m, v=v: v + (" " if m.group(0)[-1:].isspace() else ""), t)
+    return t
 
 
 # ---------- one paper
@@ -156,21 +252,30 @@ def convert(P, out):
     src = os.path.dirname(P["tex"])
     raw = open(P["tex"], encoding="utf-8").read()
     bbl = open(P["bbl"], encoding="utf-8").read() if P.get("bbl") else raw[raw.find("\\begin{thebibliography}"):]
-    bib = bib_entries(bbl); no = {k: i + 1 for i, (k, _) in enumerate(bib)}
+    if (P.get("bbl") or "").endswith(".bib"):
+        cited = [k.strip() for m in re.finditer(r"\\cite\s*\{([^}]*)\}", drop_comments(raw)) for k in m.group(1).split(",")]
+        bib = bib_database(bbl, list(dict.fromkeys(cited)))
+    else: bib = bib_entries(bbl)
+    no = {k: i + 1 for i, (k, _) in enumerate(bib)}
     t = drop_comments(re.sub(r"\\begin\{thebibliography\}.*?\\end\{thebibliography\}", "", raw, flags=re.S))
     pre, body = t.split("\\begin{document}", 1); body = body.split("\\end{document}")[0]
     siunitx_qty = not re.search(r"\\usepackage(?:\[[^\]]*\])?\{physics\}", pre)     # physics redefines \qty
-    macros = [(m.group(1), arg(pre, m.end() - 1)[0]) for m in re.finditer(r"\\newcommand\{?\\([A-Za-z]+)\}?\s*\{", pre)]
-    for k, v in macros:
-        body = re.sub(r"\\" + k + r"(?![A-Za-z])\s?", lambda m, v=v: v + (" " if m.group(0)[-1:].isspace() else ""), body)
+    macros = macros_of(pre) + macros_of(body)
+    body = expand(drop_macro_defs(body), macros)
     front, body = body.split("\\maketitle", 1)
-    grab = lambda n: [arg(front, m.end() - 1)[0] for m in re.finditer(r"\\" + n + r"\s*\{", front)]
+    front = cmd(front, "texorpdfstring", lambda a, o: a[1], 2)
+    grab = lambda n: [re.sub(r"\s+", " ", arg(front, m.end() - 1)[0]).strip() for m in re.finditer(r"\\" + n + r"\s*(?:\[[^\]]*\]\s*)?\{", front)]
     title = re.sub(r"\s*\\\\\s*", " ", grab("title")[0])
     aff = list(dict.fromkeys(grab("affiliation")))
     ab = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", front + body, flags=re.S)
     body = re.sub(r"\\begin\{abstract\}.*?\\end\{abstract\}", "", body, flags=re.S)
     # layout-only commands
     body = re.sub(r"\\vskip\s*\\baselineskip|\\(?:clearpage|newpage|onecolumngrid|twocolumngrid|toprule|midrule|bottomrule)\b", "", body)
+    body = re.sub(r"\\begin\{minipage\}(?:\[[^\]]*\])?\{[^}]*\}|\\end\{minipage\}|\\(?:sffamily|raggedright|selectfont)\b|\\fontsize\{[^}]*\}\{[^}]*\}|\\vspace\*?\{[^}]*\}|\\(?:begin|end)\{ruledtabular\}", "", body)
+    body = body.replace("\\textcelsius{}", "°C").replace("\\textcelsius", "°C")
+    body = re.sub(r"\\colrule\b", r"\\hline", body)
+    # \paragraph{Title:} -> a bold run-in title
+    body = cmd(body, "paragraph", lambda a, o: rf"\textbf{{{a[0]}}}")
     body = re.sub(r"\\bibliography(?:style)?\{[^}]*\}", "", body)
     body = re.sub(r"\{\s*\\bf\s*\\textemdash\s*\}", "—", body)
     body = re.sub(r"\\begin\{acknowledgments\}", r"\\section*{Acknowledgments}", body).replace("\\end{acknowledgments}", "")
@@ -182,12 +287,41 @@ def convert(P, out):
         ti = cmd(ti, "textsuperscript", lambda a, o: a[0].translate(SUP)); ti = cmd(ti, "textsubscript", lambda a, o: a[0].translate(SUB))
         return m.group(1) + "{" + ti.strip() + "}" + "".join(labs)
     body = re.sub(r"(\\(?:sub){0,2}section\*?)\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}", heading, body)
+    # \caption{\label{x} text} -> \caption{text}\label{x}
+    def caption(a, o):
+        labs = re.findall(r"\\label\{[^}]*\}", a[0])
+        return "\\caption{" + (re.sub(r"\s*\\label\{[^}]*\}\s*", " ", a[0]).strip() if labs else a[0]) + "}" + "".join(labs)
+    body = cmd(body, "caption", caption)
     # tables: a table inside a cell becomes "a b; c d"; a \label or \par inside the grid goes
     def flat(m):
         rows = [re.sub(r"\s*&\s*", " ", r).strip() for r in m.group(1).split("\\\\")]
         return "; ".join(r for r in rows if r)
+    def spec(s):
+        m = re.search(r"\\begin\{tabular(\*?)\}", s)
+        if not m: return s
+        j = m.end()
+        if m.group(1): _, j = arg(s, j)
+        sp, j = arg(s, j)
+        c = cmd(re.sub(r"@\s*(?=\{)", r"\\ATCOL", sp), "ATCOL", lambda a, o: "+" if a[0] == r"\," else "")
+        c = re.sub(r"\[[^\]]*\]|[\s|]", "", c)
+        if not m.group(1) and not re.search(r"[@S]", sp): return s
+        body, end = s[j:].split("\\end{tabular", 1)
+        if "+" in c:
+            # column i joins column i-1 when "+" stands between them
+            joins, k = set(), 0
+            for ch in c:
+                if ch == "+": joins.add(k)
+                else: k += 1
+            rows = []
+            for r in body.split("\\\\"):
+                if "\\multicolumn" in r: r = cmd(r, "multicolumn", lambda a, o: a[2], 3)
+                elif "&" in r:
+                    cells = r.split("&"); r = cells[0] + "".join((" " + x.strip() + " ") if n in joins else "&" + x for n, x in enumerate(cells[1:], 1))
+                rows.append(r)
+            body = "\\\\".join(rows); c = re.sub(r"\+[a-zA-Z]", "", c)
+        return s[:m.start()] + "\\begin{tabular}{" + "l" * len(c) + "}" + body + "\\end{tabular" + re.sub(r"^\*?", "", end)
     def table(m):
-        s = m.group(0)
+        s = spec(m.group(0)) if m.group(0).count("\\begin{tabular") == 1 else m.group(0)
         k = s.find("\\begin{tabular}") + 1
         s = s[:k] + re.sub(r"\\begin\{tabular\}\{[^}]*\}((?:(?!\\begin\{tabular\}).)*?)\\end\{tabular\}", flat, s[k:], flags=re.S) \
             if s.count("\\begin{tabular}") > 1 else s
@@ -229,6 +363,7 @@ def convert(P, out):
     tex = re.sub(r"\\hyperref\s*\[([^\]]*)\]", lambda m: f"\\hyperref[{P['page']}:{m.group(1).strip()}]", tex)
     tex = cmd(tex, "cite", cite)
     tex = math_and_units(tex, siunitx_qty)
+    tex = re.sub(r"\$\s*\^\{?\\circ\}?\s*\$", "°", tex)
     left = sorted(set(re.findall(r"\\(?:qty|SI|si|num|ket|bra|ab|cite|bib[a-z]+|text(?:super|sub)script|usepackage|newcommand)(?![A-Za-z])", tex)))
     if left: print(f"  {P['page']}: commands left in the text: {left}")
     open(f"{out}/{P['page']}.tex", "w", encoding="utf-8", newline="\n").write(tex)

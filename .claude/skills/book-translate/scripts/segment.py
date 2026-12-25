@@ -255,7 +255,8 @@ def main():
             n += 1
             uid = f"{args.prefix}-{n:03d}"
         rec = {"id": uid, "kind": b["kind"], "level": b["level"], "text": b["text"],
-               "translate": b["kind"] not in ("code", "image") and b["text"] != "" and not b.get("keep")}
+               "translate": b["kind"] not in ("code", "image") and b["text"] != "" and not b.get("keep")
+                            and not (b["kind"] == "cell" and not re.search(r"[A-Za-z]", re.sub(r"`\$.*?\$`", "", b["text"])))}  # numbers and formulas only
         if b.get("th"):
             rec["th"] = True
         if b["kind"] == "footnote" and (b.get("fid") or b.get("fnum")):
