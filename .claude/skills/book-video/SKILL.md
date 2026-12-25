@@ -1,0 +1,71 @@
+---
+name: book-video
+description: Turn a chapter of a (translated) technical book into a ~20-minute Japanese explainer video in the "Zundamon x Shikoku Metan" style — two-character dialogue voiced by local VOICEVOX, lip-synced character art, subtitles, a board whose diagrams appear on cue, expressions, sound effects and music, rendered with Remotion. Pipeline from E093 — chapter units → dialogue script (Opus) → fact check → reading check (kana) → voice → board diagrams + direction (Opus) → fact check → one-command render → visual inspection of every diagram. Takes book-translate output directly. For the requester's own viewing unless the source licence allows more. Use when "この章を動画にして", "ずんだもんの解説動画にして", "本を耳で/動画で消化したい", "第N章の動画を作って", "ポッドキャストにして", "turn this book chapter into a video", "Zundamon explainer".
+---
+
+# book-video — 本の章を、ずんだもん×四国めたんの解説動画にする
+
+E093(SWE book)で作った手順。書く担当と照合する担当を分け、機械で見られることは機械で検査する。
+**照合は省かない**: 形式の検査を通った図にも、本の主張に ✕ を付けて逆の意味に読めるものがあった。
+
+`S=<このスキル>/scripts`、`BR=<このスキル>/briefs`、`<W>`=作業フォルダ(git 管理外。訳文と動画が入る)。
+
+## 0. 始める前に
+
+1. **ライセンス**: 原著が改変物の共有を許さない(CC BY-NC-ND、通常の市販書)なら、動画は依頼者が自分で見るだけ。公開・共有フォルダに置かない。
+   音声は公開時に `VOICEVOX:ずんだもん` `VOICEVOX:四国めたん` の表記が要る(動画の右上に入る)。キャラクターは[公式ガイドライン](https://zunko.jp/guideline.html)に従う。
+2. **必要なもの**: VOICEVOX(起動しておく)、node 18+、uv、ffmpeg。立ち絵の PSD は依頼者に取ってもらう(配布ページに同意ボタンがあるので代わりに押さない):
+   坂本アヒル氏の[ずんだもん](https://tachie.net/w/42HbZ2d4sf)・[四国めたん](https://tachie.net/w/4R0KurbGBy)。無くても仮の絵で作れる。
+3. `<W>/book.json` を書く(例 `assets/book.example.json`)。`python3 $S/chapter.py setup --work <W>` で動画の土台・効果音・BGM・立ち絵ができる。
+4. **費用を伝える**: 1章(約20分の動画)で約50万トークン、機械の処理が約10分(M3 Max)、動画は約180MB。
+
+## 1. 章ごとの手順(`<ch>` は `ch09` など。データは `<W>/chapters/<ch>/`)
+
+| 段 | 担当 | すること |
+|---|---|---|
+| 1 準備 | 機械 | `chapter.py prep <ch>` → `units.txt` `glossary.json` |
+| 2 台本 | エージェント(Opus) | `BR/script.md` → `script.json` |
+| 3 台本の照合 | 別のエージェント(Opus) | `BR/check_script.md` → `check_script.jsonl` → `apply_fixes.py script` |
+| 4 読み | 機械 → エージェント | `chapter.py script <ch>` → `BR/check_readings.md` → `apply_fixes.py yomi` |
+| 5 音声 | 機械 | `chapter.py voice <ch>`(約3分) |
+| 6 図と演出 | エージェント(Opus) | `BR/board.md` → `visuals.json` `direction.json` |
+| 7 図の照合 | 別のエージェント(Opus) | `BR/check_board.md` → `check_visuals.jsonl` → `apply_fixes.py visuals` |
+| 8 書き出し | 機械 | `chapter.py build <ch>`(約7分。バックグラウンドで) |
+| 9 目視 | 自分 | `sheet_*.jpg` を全部見る(§2) |
+
+エージェントへの依頼文には、指示書のパス、入力と出力の絶対パス、検査のコマンド、「自分用の私的な翻案で、公開しない」を書く。検査のコマンド:
+
+- 台本: `python3 $S/chapter.py script <ch> --work <W>`(形式の検査と、読みの書き出し)
+- 読みの登録: 本全体で効かせたい語は `<W>/readings.json`(手で書く)、章の担当が挙げた語は章の `spoken_add.json`。`chapter.py` が両方を合わせて章の `readings.json` を作る。
+- 読み: `apply_fixes.py yomi` を写しに当ててから、`python3 $S/readings.py <写し> <出力> --readings <章>/readings.json`
+- 図: `python3 $S/check_board.py timing.json visuals.json direction.json`
+
+指摘を当てる: `python3 $S/apply_fixes.py {script|yomi|visuals} <対象の JSON> <指摘の JSONL>`。**当てる前に指摘を読み**、原文と合わないものは外す。図の照合で台詞の誤りが見つかったら、台本を直し、その行の読みを確かめて音声から作り直す(行が増減しなければ、図と演出はそのまま使える)。
+台本を直したら、もう一度 `chapter.py script` を通す(行がずれるので、読みの点検は台本の直しがすべて済んでから)。
+
+複数の章を続けて作るときは、段2〜4と段6〜7を章どうしで並行し、**音声と書き出しは、章をまたいでも1つずつ回す**(重ねると、それぞれ2〜3倍かかる)。
+
+## 2. 目視の点検(段9)
+
+`sheet_*.jpg` は、各図が出そろった最後のコマ(1枚に12個、番号順)。次を見る:
+
+- 文字のはみ出し、最後の1〜2字だけの折り返し、小さすぎる字
+- 印(○✕△)と文の組み合わせが、逆の意味に読めないか
+- 図の間で話がつながり、音なしで追えるか
+
+人物・字幕・テロップは `shots/*.jpg` を数枚見る。直したら `chapter.py build` をやり直す。
+**音は聴けない**ので、読みは段4の仮名で確かめ、聴き心地は依頼者に尋ねる。
+
+## 3. 渡す
+
+`book.json` の `deliver` に動画が置かれる。リンクと、省いた主な論点(段2の報告)、照合で直した件数を伝える。
+
+## 続けて良くする
+
+- 依頼文の最後に「指示書で分かりにくかった点・矛盾していた点を挙げる」と必ず書く。挙がった点は、**その章のうちに**指示書か検査へ入れる(E093 では、この報告と目視で見つけた穴を直しながら3章を作り、台本の照合の指摘が 11 → 9 → 3 件に減った)。
+- 指示書だけにある決まりは守られたか分からない。機械で見られるものは検査に入れ、数字は指示書と揃える。検査を変えたら `tests/` を回す(例題が新しい検査に通るかも見る)。
+- 章の要点を描く部品が無いと報告されたら、代用で済ませず部品を足す。
+
+## 部品を足すとき
+
+図の種類は `video/src/Visuals.tsx` と `types.ts`、検査の `check_board.py`(`KEYS` `LIMIT`)、`BR/board.md` の表の4か所を揃える。表情は `export_chars.py` の `CONF`、`check_board.py` の `FACES`、`BR/board.md`。

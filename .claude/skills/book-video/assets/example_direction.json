@@ -1,0 +1,15 @@
+[
+ {"line":0,"face":"smile"},
+ {"line":1,"face":"normal"},
+ {"line":2,"face":"surprise","se":"jump"},
+ {"line":3,"face":"point","react":"think"},
+ {"line":4,"face":"smug","react":"smile"},
+ {"line":5,"face":"smile"},
+ {"line":6,"face":"troubled","telop":{"text":"図星！","at":[6]}},
+ {"line":7,"face":"point"},
+ {"line":8,"face":"normal"},
+ {"line":9,"face":"normal"},
+ {"line":10,"face":"think"},
+ {"line":11,"face":"serious","react":"surprise"},
+ {"line":12,"face":"normal"}
+]

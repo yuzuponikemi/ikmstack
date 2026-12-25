@@ -1,0 +1,7 @@
+[
+ {"type":"compare","from":[2],"head":"毎回味が違うのは、なぜ？","op":"","left":{"icon":"bulb","label":"豆のせい？","at":[2,"豆"]},"right":{"icon":"search","label":"量り方","sub":"多くの場合、\nこちらが原因","at":[3,"量り方"]}},
+ {"type":"checks","from":[4],"head":"スプーンで山盛り一杯","icon":"warn","rows":[{"mark":"x","text":"山盛りは、毎回重さが変わる","at":[5,"山盛り"]}]},
+ {"type":"section","from":[7]},
+ {"type":"cards","from":[7,"豆の量"],"head":"味を大きく左右する三つ","items":[{"icon":"doc","label":"豆の量","at":[7,"豆の量"]},{"icon":"pot","label":"お湯の温度","at":[7,"お湯"]},{"icon":"clock","label":"時間","at":[7,"時間"]}]},
+ {"type":"range","from":[9],"head":"時間は、長いほどいい？ 短いほどいい？","left":{"label":"短すぎる","sub":"酸っぱくなりがち","at":[11,"短すぎる"]},"right":{"label":"長い","sub":"苦味が出やすい","at":[9]},"mid":{"label":"ちょうどいいところを探す","at":[12]}}
+]

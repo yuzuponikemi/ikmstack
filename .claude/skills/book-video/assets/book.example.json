@@ -1,0 +1,11 @@
+{
+  "title": "本の名前(板書の左上に出る)",
+  "source": "~/work/book/data(book-translate の <章>.src.jsonl と <章>.B.jsonl がある所)",
+  "glossary": "~/work/book/data/book.glossary.json",
+  "psd": {"Zundamon": "~/art/ずんだもん立ち絵素材2.3.psd", "Metan": "~/art/四国めたん立ち絵素材2.1.psd"},
+  "deliver": "~/Drive/…/video(動画の置き場。無ければ置かない)",
+  "prefix": "BOOK_",
+  "voices": "Zundamon=3,Metan=2",
+  "chars": "6500-7500",
+  "allow": ["Google", "API", "CI", "OS", "CPU"]
+}
