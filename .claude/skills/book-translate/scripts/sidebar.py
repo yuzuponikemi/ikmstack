@@ -43,8 +43,8 @@ CSS = r"""
 .side .none{padding:.5rem .3rem;color:var(--muted)}
 .side-btn{font:inherit;cursor:pointer;background:none;border:1px solid var(--rule);border-radius:5px;color:var(--ink);padding:.1rem .55rem}
 main h1,main h2,main h3,main h4{scroll-margin-top:3.6rem}
-@media (min-width:700px) and (max-width:1099.98px){body.side-open{padding-left:17.5rem}.side-open .scrim{display:none!important}}
-@media (min-width:1100px){body{padding-left:17.5rem}.side{transform:none;transition:none}.side-btn,.side-x,.scrim{display:none!important}}
+@media (min-width:700px) and (max-width:1099.98px){body.side-open{padding-left:17.5rem;--side:17.5rem}.side-open .scrim{display:none!important}}
+@media (min-width:1100px){body{padding-left:17.5rem;--side:17.5rem}.side{transform:none;transition:none}.side-btn,.side-x,.scrim{display:none!important}}
 @media (prefers-reduced-motion:reduce){.side{transition:none}}
 """
 

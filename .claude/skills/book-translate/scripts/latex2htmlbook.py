@@ -154,7 +154,8 @@ def graphic(name):
             import pymupdf
             doc = pymupdf.open(f"{R}/{cand}"); pg = doc[0]
             dst = os.path.basename(base) + ".png"
-            pg.get_pixmap(dpi=150, clip=pg.rect).save(f"{A.out}/images/{dst}"); return dst
+            dpi = max(150, min(300, int(3000 * 72 / pg.rect.width)))   # wide figures are shown up to ~1,300 px
+            pg.get_pixmap(dpi=dpi, clip=pg.rect).save(f"{A.out}/images/{dst}"); return dst
     print("  missing graphic:", name); return name
 
 

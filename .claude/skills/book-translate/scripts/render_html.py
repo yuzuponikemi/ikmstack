@@ -32,7 +32,7 @@ CSS = r"""
 :root[data-theme="dark"]{--paper:#17191c;--ink:#e4e2dc;--muted:#9da3ab;--rule:#34373c;--accent:#86b6dc;--box:#202328;--code:#1d2024;color-scheme:dark}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-:root{--fs:17.5px;--lh:1.95;--measure:38rem;--bodyfont:var(--serif)}
+:root{--fs:17.5px;--figk:.85;--side:0px;--lh:1.95;--measure:38rem;--bodyfont:var(--serif)}
 body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--bodyfont);font-size:var(--fs);line-height:var(--lh);
   font-feature-settings:"palt" 0;text-rendering:optimizeLegibility}
 .bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--paper);border-bottom:1px solid var(--rule);
@@ -79,6 +79,15 @@ figure{margin:2rem 0}
 .tbl .en{font-size:.8rem}
 figure img{display:block;width:100%;height:auto;border-radius:4px;background:#fff}
 figure img[width]{width:auto;max-width:100%;margin:0 auto}
+/* --n = figure width / label size (fig_scale.py): labels come out at --figk of the body size, whatever the line width.
+   Wide figures may stick out of the column, up to the window */
+figure img.fs{--w:min(calc(var(--fs)*var(--figk)*var(--n)),max(100%,calc(100vw - var(--side) - 4rem)));width:var(--w);max-width:none;margin-left:calc(50% - var(--w)/2)}
+figure img.cut{cursor:zoom-in}
+.zoomhint{display:none;font-family:var(--sans);font-size:.75rem;color:var(--muted);text-align:center;margin-top:.3rem}
+img.cut+.zoomhint{display:block}
+#zoom{border:0;padding:0;margin:auto;max-width:100vw;max-height:100dvh;width:fit-content;overflow:auto;background:#fff}
+#zoom::backdrop{background:rgba(0,0,0,.7)}
+#zoom img{display:block;max-width:none;cursor:zoom-out}
 figcaption{font-family:var(--sans);font-size:.85rem;color:var(--muted);margin-top:.5rem;text-indent:0}
 pre{background:var(--code);padding:1rem;border-radius:6px;overflow-x:auto;font-family:var(--mono);font-size:.82rem;line-height:1.6;margin:1.2rem 0}
 .math{display:flex;align-items:center;gap:1rem;margin:1.2rem 0;overflow-x:auto}.math math{flex:1;font-size:1.1em}
@@ -86,7 +95,7 @@ pre{background:var(--code);padding:1rem;border-radius:6px;overflow-x:auto;font-f
 math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math}
 code{font-family:var(--mono);font-size:.88em}
 sup a{font-family:var(--sans);font-size:.72em;color:var(--accent);text-decoration:none;padding:0 .1em}
-a{color:var(--accent);text-underline-offset:3px}
+a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
 a:focus-visible,.blk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .blk{cursor:pointer;border-radius:3px}
 .blk:hover{background:color-mix(in srgb,var(--box) 70%,transparent)}
@@ -134,11 +143,16 @@ h1,h2,h3,h4,li[id]{scroll-margin-top:4rem}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}.flash{animation:none}}
 """
 
+FIG_EM = json.load(open("data/fig_em.json", encoding="utf-8")) if os.path.exists("data/fig_em.json") else {}   # fig_scale.py
+
 PANEL = (
     '<details class="disp"><summary>表示 ▾</summary><div class="panel">'
     '<div class="row"><span class="lab">文字の大きさ</span><div class="seg">'
     '<button type="button" data-fs="-1" aria-label="文字を小さく">A−</button><span class="val" id="fsv"></span>'
     '<button type="button" data-fs="1" aria-label="文字を大きく">A＋</button></div></div>'
+    '<div class="row"><span class="lab">図の大きさ</span><div class="seg">'
+    '<button type="button" data-fk="0.7">小さめ</button><button type="button" data-fk="0.85">標準</button>'
+    '<button type="button" data-fk="1">大きめ</button></div></div>'
     '<div class="row"><span class="lab">1行の幅</span><div class="seg">'
     '<button type="button" data-w="30rem">狭い</button><button type="button" data-w="38rem">標準</button>'
     '<button type="button" data-w="50rem">広い</button><button type="button" data-w="none">画面いっぱい</button></div></div>'
@@ -275,7 +289,10 @@ def main():
             body.append(opener); open_stack.append((c["t"] if t != "epigraph" else "epigraph", c["id"]))
             if c["t"] == "figure" and c.get("img"):
                 w = f' width="{int(c["w"])}"' if str(c.get("w") or "").isdigit() else ""
-                body.append(f'<img src="{html.escape(c["img"])}" alt="{html.escape(c.get("alt") or "")}"{w} loading="lazy">')
+                n = FIG_EM.get(c["img"].split("/")[-1])
+                if n: w = f' class="fs" style="--n:{n}"'
+                body.append(f'<img src="{html.escape(c["img"])}" alt="{html.escape(c.get("alt") or "")}"{w} loading="lazy">'
+                            + ('<div class="zoomhint">図を押すと拡大します</div>' if n else ""))
         en = f'<div class="en" lang="en">{en_inline(u["text"])}</div>'
         if not u["translate"]:
             en = ""
@@ -346,19 +363,33 @@ function apply(){
   de.style.removeProperty('--fs');const fs=pr.fs||baseFs();
   if(pr.fs)de.style.setProperty('--fs',pr.fs+'px');
   pr.w?de.style.setProperty('--measure',pr.w==='none'?'100%':pr.w):de.style.removeProperty('--measure');
+  pr.fk?de.style.setProperty('--figk',pr.fk):de.style.removeProperty('--figk');
   pr.lh?de.style.setProperty('--lh',pr.lh):de.style.removeProperty('--lh');
   de.style.setProperty('--bodyfont',pr.ff==='sans'?'var(--sans)':'var(--serif)');
   document.getElementById('fsv').textContent=Math.round(fs*10)/10+'px';
+  document.querySelectorAll('.disp [data-fk]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fk===(pr.fk||'0.85')));
   const cur={w:pr.w||'38rem',lh:pr.lh||'1.95',ff:pr.ff||'serif'};
   document.querySelectorAll('.disp [data-w]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w===cur.w));
   document.querySelectorAll('.disp [data-lh]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lh===cur.lh));
   document.querySelectorAll('.disp [data-ff]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ff===cur.ff));
   try{localStorage.setItem(KEY,JSON.stringify(pr))}catch(e){}
+  marks();
 }
+// figures the window is too narrow for: mark them, and open them at their intended size on tap
+const figs=[...document.querySelectorAll('img.fs')];
+const want=i=>{const c=getComputedStyle(de);return parseFloat(c.getPropertyValue('--fs'))*parseFloat(c.getPropertyValue('--figk'))*parseFloat(i.style.getPropertyValue('--n'))};
+function marks(){figs.forEach(i=>{const cut=i.offsetWidth<want(i)*.93;i.classList.toggle('cut',cut);
+  if(cut){i.tabIndex=0;i.setAttribute('role','button')}else{i.removeAttribute('tabindex');i.removeAttribute('role')}})}
+function zoom(i){let d=document.getElementById('zoom');
+  if(!d){d=document.createElement('dialog');d.id='zoom';d.setAttribute('aria-label','拡大した図');d.addEventListener('click',()=>d.close());document.body.append(d)}
+  const m=new Image();m.src=i.src;m.alt=i.alt;m.style.width=want(i)+'px';d.replaceChildren(m);d.showModal();d.scrollTo(0,0)}
+figs.forEach(i=>{i.addEventListener('click',()=>{if(i.classList.contains('cut'))zoom(i)});
+  i.addEventListener('keydown',e=>{if(i.classList.contains('cut')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();zoom(i)}})});
+addEventListener('resize',marks);
 document.querySelector('.disp .panel').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.fs){const v=(pr.fs||baseFs())+Number(b.dataset.fs);pr.fs=Math.min(28,Math.max(13,v))}
-  else if(b.dataset.w)pr.w=b.dataset.w;else if(b.dataset.lh)pr.lh=b.dataset.lh;else if(b.dataset.ff)pr.ff=b.dataset.ff;
+  else if(b.dataset.w)pr.w=b.dataset.w;else if(b.dataset.fk)pr.fk=b.dataset.fk;else if(b.dataset.lh)pr.lh=b.dataset.lh;else if(b.dataset.ff)pr.ff=b.dataset.ff;
   else if(b.id==='rs')pr={};
   apply();
 });
