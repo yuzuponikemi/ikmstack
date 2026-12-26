@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>X線管を3Dで見る</title>
 <meta name="claude:search" content="X線管のしくみを、解説動画と、指で回せる3Dモデルで見るページ(例題)。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0d0e10;--ink:#f3f4f5;--sub:#bcc3c8;--ac:#ffd23f;--pn:#22262a;--ln:#3b4147}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.75 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;overflow-x:clip}
@@ -29,10 +29,10 @@ const $ = i => document.getElementById(i), el = (t, x) => Object.assign(document
 const {scenes, sources} = await import('./page.js');
 for (const [a, b, links] of sources) { const d = el('dd', b); for (const [n, href] of links) d.append(' ', Object.assign(el('a', n), {href})); $('src').append(el('dt', a), d); }
 try {
-  const {createStage} = await import('./stage.js'), {createDirector} = await import('./director.js'), {THREE, painter, callouts} = await import('./kit.js'), {OrbitControls} = await import('three/addons/controls/OrbitControls.js');
+  const {createStage} = await import('./stage.js'), {createDirector} = await import('./director.js'), {THREE, FONT, LOOK, painter, callouts} = await import('./kit.js'), {OrbitControls} = await import('three/addons/controls/OrbitControls.js');
   const TM = await (await fetch('timing.json')).json(), dr = createDirector(TM), A = scenes(dr);
   // 名札と、模型の銘板の文字の書体を先に読む(3秒で諦める)
-  const glyphs = JSON.stringify(A) + await (await fetch('stage.js')).text(); await Promise.race([Promise.all([500, 700].map(w => document.fonts.load(w + ' 20px "Zen Kaku Gothic New"', glyphs))), new Promise(r => setTimeout(r, 3000))]);
+  const glyphs = JSON.stringify(A) + await (await fetch('stage.js')).text(); await Promise.race([Promise.all([500, 700].map(w => document.fonts.load(w + ' 20px ' + FONT.split(',')[0], glyphs))), new Promise(r => setTimeout(r, 3000))]);
   const st = createStage($('g')), O = $('o'), c = O.getContext('2d'), cam = st.cam, ct = new OrbitControls(cam, $('g')); $('msg').remove();
   ct.enableDamping = true; ct.enablePan = false; ct.enableZoom = false; ct.touches.ONE = THREE.TOUCH.ROTATE;
   let k = 0, t = 0, run = !matchMedia('(prefers-reduced-motion:reduce)').matches, last = 0, visible = true, d0 = 1, pin = 0;
@@ -44,12 +44,12 @@ try {
   const pick = i => { k = i; t = A[i].from; $('say').replaceChildren(el('h3', A[i].name), el('p', A[i].text)); [...$('st').children].forEach((b, j) => b.setAttribute('aria-pressed', j == i)); view(); };
   A.forEach((a, i) => { const b = el('button', a.name); b.onclick = () => pick(i); $('st').append(b); });
   $('zi').onclick = () => zoom(.8); $('zo').onclick = () => zoom(1.25); $('rs').onclick = view; const lab = () => $('pl').textContent = run ? '動きを止める' : '動かす'; $('pl').onclick = () => { run = !run; lab(); }; lab();
-  let r = 1; const fit = () => { const w = $('v').clientWidth, h = $('v').clientHeight; r = Math.min(devicePixelRatio || 1, 1.5); st.size(w, h, r); O.width = w * r; O.height = h * r; }; new ResizeObserver(fit).observe($('v')); fit();
+  let r = 1; const fit = () => { const w = $('v').clientWidth, h = $('v').clientHeight; r = LOOK?.supersample ? 1.5 : Math.min(devicePixelRatio || 1, 1.5); st.size(w, h, r); O.width = w * r; O.height = h * r; }; new ResizeObserver(fit).observe($('v')); fit();
   new IntersectionObserver(e => visible = e[0].isIntersecting).observe($('v')); pick(0);
   const loop = now => {
     requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000); last = now; if (!visible) return;
     const a = A[k]; if (run) { t += dt; if (t > a.to) t = a.from; } ct.update(); st.draw({...dr.state(t), ...a.state}, t);
-    const w = st.w, h = st.h, P = painter(c, w, h); P.u = Math.max(.5, Math.min(.8, w / 1500)); P.F = (s, b = 500) => `${b} ${s * P.u}px "Zen Kaku Gothic New","Hiragino Sans",sans-serif`; c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h); callouts(P, st, a.labels.map(l => [l[0], l[1], l[2], 1, l[3]]));
+    const w = st.w, h = st.h, P = painter(c, w, h); P.u = Math.max(.5, Math.min(.8, w / 1500)); P.F = (s, b = 500) => `${b} ${s * P.u}px ${FONT}`; c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h); callouts(P, st, a.labels.map(l => [l[0], l[1], l[2], 1, l[3]]));
   }; requestAnimationFrame(loop);
   window.pick = pick; window.count = A.length; window.ready = 1;
 } catch (e) { console.error(e); const m = $('msg'); if (m) m.textContent = 'この端末では3Dモデルを表示できませんでした。上の動画をご覧ください。'; }

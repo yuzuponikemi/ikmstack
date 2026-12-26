@@ -24,7 +24,7 @@ description: Build a 3D explainer for a machine, instrument or mechanism — a T
 | 1 資料 | 装置の寸法・並び・動き・数字を集め、**資料どおり / ほかの装置の例 / 推定**に分けた表を先に作る | 数字の1つずつに出典があるか。計算できるものは計算し直す |
 | 2 台本 | `narration.json`。1文=1行 `[番号, 字幕, 読み(字幕と違うときだけ)]`。番号の頭文字が章 | 段1の表に無いことを言っていないか |
 | 3 音声 | `uv run make_audio.py --kana` で読みを確かめ、誤読は `viz.json` の `fix` で直す → `uv run make_audio.py` | 社名・人名・単位・漢数字の仮名を全部読む |
-| 4 形 | `stage.js`。部品は `kit.js` のものを使う | `render.mjs shots` を大きいまま見る |
+| 4 形 | `stage.js`。部品は `kit.js` のものを使う。見た目は標準(暗い背景・写実寄り)か図鑑イラスト風(`ink.js`)を選ぶ | `render.mjs shots` を大きいまま見る |
 | 5 演出 | `director.js`。場面・カメラ・状態・名札・説明板・出典 | `render.mjs check` が通る |
 | 6 目視 | `render.mjs sheet 3` の一覧を**全部**見る(§3) | 直したら check と sheet をやり直す |
 | 7 書き出し | `render.mjs video 30` → `render.mjs web` | 長さ・音量・画質。`web` は28MBに収まるまで圧縮を強める(Artifact とチャットの上限のため)。直したあとの版を見直す |
@@ -61,7 +61,7 @@ description: Build a 3D explainer for a machine, instrument or mechanism — a T
 
 ## 4. 渡す
 
-- Artifact の guide(`pages`)を読んでから、`index.html` `kit.js` `stage.js` `director.js` `page.js` `timing.json` `poster.jpg` と、`_generated/<name>_web.mp4` を **`video.mp4` の名前で**送る。作った直後は本人だけが見られる。
+- Artifact の guide(`pages`)を読んでから、`index.html` `kit.js` `ink.js`(使ったとき) `stage.js` `director.js` `page.js` `timing.json` `poster.jpg` と、`_generated/<name>_web.mp4` を **`video.mp4` の名前で**送る。作った直後は本人だけが見られる。
 - 動画はチャットにも送る。1080p が送れる大きさを超えたら720p を送り、1080p の場所を伝える。
 - 報告には、リンク、どこまでが資料でどこからが推定か、出典、**音は聴いていない(仮名で確かめただけ)**ことを書く。
 - 記録層に置いたら、`_generated/` と `node_modules/` 以外をコミットし、`README.md`(もとにした資料、推定の範囲、作り直しのコマンド)を付ける。動画は git に入れない。
@@ -69,4 +69,4 @@ description: Build a 3D explainer for a machine, instrument or mechanism — a T
 ## 続けて良くする
 
 - 装置をまたいで使える部品ができたら、`starter/kit.js` に足す。1つの装置でしか使わないものは入れない。
-- `kit.js` や `render.*` を直したら、例題を写して `check` → `sheet` → `video` → `web` → `check_page.mjs` を通す。`check` を直したら、わざと壊した例題が落ちることも確かめる。
+- `kit.js` や `render.*` を直したら、例題を写して `check` → `sheet` → `video` → `web` → `check_page.mjs` を、標準とイラスト風の両方で通す。`check` を直したら、わざと壊した例題が落ちることも確かめる。

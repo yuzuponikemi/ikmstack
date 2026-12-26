@@ -10,7 +10,7 @@ if (!['check', 'shots', 'sheet', 'video', 'web'].includes(mode) || (mode == 'sho
 fs.mkdirSync(out, {recursive: true}); const ff = a => spawn('ffmpeg', ['-y', '-loglevel', 'error', ...a], {stdio: ['pipe', 'inherit', 'inherit']}), wait = p => new Promise((r, j) => p.on('close', c => c ? j(Error('ffmpeg が失敗した')) : r()));
 if (mode == 'web') {   // ページとチャットに載せられる大きさ(28MB)に収まるまで、圧縮を強める
   const v = arg || name, f = `${out}/${v}_web.mp4`; let mb;
-  for (const crf of [23, 26, 29, 32]) { await wait(ff(['-i', `${out}/${v}.mp4`, '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-preset', 'slow', '-crf', crf + '', '-c:a', 'copy', '-movflags', '+faststart', f])); mb = fs.statSync(f).size / 1048576; console.log(`${v}_web.mp4`, mb.toFixed(1) + 'MB', '圧縮', crf); if (mb < 28) break; }
+  for (const crf of [23, 26, 29, 32]) { await wait(ff(['-i', `${out}/${v}.mp4`, '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-preset', 'veryslow', '-tune', 'animation', '-crf', crf + '', '-c:a', 'copy', '-movflags', '+faststart', f])); mb = fs.statSync(f).size / 1048576; console.log(`${v}_web.mp4`, mb.toFixed(1) + 'MB', '圧縮', crf); if (mb < 28) break; }
   if (mb >= 28) { console.log('28MB に収まらなかった。動画を短くするか、分ける'); process.exit(1); } process.exit(); }
 if (mode == 'video' && !fs.existsSync(out + '/audio.wav')) { console.error('_generated/audio.wav が無い。先に uv run make_audio.py'); process.exit(1); }
 
