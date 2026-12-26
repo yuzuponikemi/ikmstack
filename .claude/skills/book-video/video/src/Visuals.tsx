@@ -1,7 +1,7 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
 import {Img, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
-import {Sim, Tweezer3D} from './Scenes';
+import {Cavity, Layers3D, Plot, Sim, Tweezer3D} from './Scenes';
 import type {Box, IconName, Visual} from './types';
 
 const INK = '#3a2c22', ORANGE = '#e8833a', BLUE = '#3b7fb8', GREEN = '#4a9a3f', RED = '#cf4436', SOFT = '#f6ecdc';
@@ -144,6 +144,9 @@ const Body = ({v}: {v: Visual}) => {
     case 'section': return null;
     case 'figure': return <Figure v={v} />;
     case 'sim': return <Sim v={v} />;
+    case 'plot': return <Plot v={v} />;
+    case 'layers3d': return <Layers3D v={v} />;
+    case 'cavity': return <Cavity v={v} />;
     case 'tweezer3d': return <Tweezer3D v={v} />;
     case 'compare': {
       // 補足が2行のときは絵と字を少し小さくして、カードの上下に余白を残す

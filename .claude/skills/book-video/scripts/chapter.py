@@ -14,8 +14,10 @@
 import argparse
 import json
 import math
+import re
 import shutil
 import subprocess
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -70,11 +72,28 @@ def setup():
           "/ 空き", shutil.disk_usage(W).free // 10**9, "GB")
 
 
+def append_page(page, mark):
+    """補足資料など、別のページを同じ章の材料に足す。ID と図の名前の頭に mark を付ける(s-p001、sfig1)。"""
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        run("uv", "run", "-q", "--with", "pillow", "python", "-I", HERE / "page_units.py", page, t)
+        more = re.sub(r"(?m)^\[(fig\d+)?", lambda m: f"[{mark}{m[1]}" if m[1] else f"[{mark}-", (t / "units.txt").read_text())
+        with open(d / "units.txt", "a") as f:
+            f.write("\n" + more)
+        for g in ("figs", "figs/grid"):
+            for f in (t / g).glob("fig*.*"):
+                shutil.copy(f, d / g / (mark + f.name))
+        fonts = {**json.loads((d / "figs/fonts.json").read_text()), **{mark + k: v for k, v in json.loads((t / "figs/fonts.json").read_text()).items()}}
+        (d / "figs/fonts.json").write_text(json.dumps(fonts))
+
+
 def prep():
     src = path("source")
     d.mkdir(parents=True, exist_ok=True)
     if not (src / f"{ch}.src.jsonl").exists() and (src / f"{ch}.html").exists():   # 読むページから取る(図も取れる)
         run("uv", "run", "-q", "--with", "pillow", "python", "-I", HERE / "page_units.py", src / f"{ch}.html", d)
+        for n, x in enumerate(B.get("append", {}).get(ch, [])):
+            append_page(src / f"{x}.html", "s" * (n + 1))
         if not (d / "glossary.json").exists():
             (d / "glossary.json").write_text("[]")
         return

@@ -35,6 +35,9 @@
 | `error` | 測った値と誤差の幅、比べる基準 | `min` `max`(軸)、`value` `err` `unit?`、`valueAt` `errAt`、`ref?`: `{value,label,at}`、`notes?`: `[{text,at}]`(2つまで) |
 | `sim` | 自作の模型の記録を動かして見せる(原子配列の装填→撮影→判定→並べ替え) | `sim`: `sims/` の記録名、`credit`: 「自作の模型(論文の測定ではない)」、`stages`: `[{show,text,at}]`(5つまで。show: load / image / detect / move / result。move は4秒以上。text は1行11字) |
 | `tweezer3d` | 光ピンセットの立体の図 | `stages`: `[{show,text?,light?,lit?,at}]`(show: beam 焦点 / trap 原子が捕まる / array 焦点を並べる / flood 光を全体に当てる / zone 測る原子(青)を離れた区画へ運んで、そこだけに当てる / hide 残す原子(赤)を別の光で覆ってから、全体に当てる / pair 並んだ2個 / rydberg 左の原子が持ち上がり、影響の届く範囲が広がる / blocked 右の原子は同時には持ち上がれない。lit 反応するもの: none / both / second=青。light: purple / green。array に `"empty": true` で約半分の席を空ける)、`names?`: `["赤の名前","青の名前"]`。動きは段が替わるたびに始めから。beam・trap / array・flood・zone・hide / pair・rydberg・blocked の3組は同じ図に混ぜない |
+| `plot` | 自作の計算のグラフを、線が左から伸びる形で見せる(目盛りつき。原図の代わりにはしない) | `sim`: `sims/` の記録名、`credit`: 「自作の模型(論文の測定ではない)」、`stages`: `[{show,text?,at}]`(5つまで。show は、その段で見せる series の名前の配列。前の段から続く線はそのまま、新しい線だけ伸びる。前の線を残すなら毎回書く) |
+| `layers3d` | 立体に重ねた3つの面(下から 1 橙・2 青緑・3 灰)と、磁場で面を選ぶしくみ | `stages`: `[{show,plane?,text?,at}]`(5つまで。show: stack 面が1つずつ現れる / focus plane にピントを合わせて撮る。光は全部に当たり、ほかの面はぼける / all 光を全体に当て全部が反応 / gradient 高さで磁場が変わり、右のグラフで共鳴の周波数が面ごとにずれる / select 光は全体に当たるが、周波数の合う plane だけ反応 / shelve plane を避難させ、残りの面だけ反応)。plane は focus・select・shelve で必須 |
+| `cavity` | 向かい合う鏡や輪の中で光が回るしくみ | `stages`: `[{show,text?,at}]`(show: rough ふるえた光が鏡へ向かう / filter 2枚の鏡の間を往復し、整った光だけが抜ける / single 赤い光が結晶を1回だけ通り、紫が少し出る / ring 4枚の鏡の輪で赤い光が回って強まり、紫がたくさん出る)。rough・filter と single・ring は同じ図に混ぜない |
 | `figure` | 論文などの原図そのもの(囲みと日本語の札つき) | `fig`、`credit`、`crop?`、`views?`、`marks?`、`labels?`。書き方は `figures.md`(原図のある材料だけ) |
 | `balance` | 天秤(判断・釣り合い) | `notes`: `[{text,at}]`(最大2) |
 

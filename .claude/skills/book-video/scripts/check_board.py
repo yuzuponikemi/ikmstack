@@ -25,8 +25,9 @@ FACES = {"Zundamon": {"normal", "smile", "think", "surprise", "smug", "troubled"
 KEYS = {"section": {}, "compare": {"left", "right", "op"}, "cards": {"items"}, "checks": {"rows"}, "flow": {"steps"}, "big": {"text"},
         "graph": {"xLabel", "yLabel", "series"}, "range": {"left", "right"}, "balance": {"notes"},
         "shape": {"shape", "layers"}, "bar": {"parts"}, "matrix": {"xLabel", "yLabel", "items"}, "integral": {"fill", "phases"}, "figure": {"fig", "credit"},
-        "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
+        "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "plot": {"sim", "stages", "credit"}, "layers3d": {"stages"}, "cavity": {"stages"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
 LIMIT = {"rows": 4, "items": 6, "steps": 4, "series": 3, "notes": 3, "layers": 4, "parts": 4, "phases": 3, "marks": 5, "views": 4, "stages": 5, "labels": 10}
+SHOWS = {"layers3d": {"stack", "focus", "all", "gradient", "select", "shelve"}, "cavity": {"rough", "filter", "single", "ring"}}
 bad = []
 
 
@@ -122,7 +123,17 @@ for i, v in enumerate(V):
         bad.append(f"{w}: head が無い")
     if v["type"] == "figure":
         check_figure(v, w, s, nxt)
-    if v["type"] == "sim":
+    for st in v.get("stages", []) if v["type"] in SHOWS else []:
+        if st.get("show") not in SHOWS[v["type"]]:
+            bad.append(f"{w}: 知らない show {st.get('show')}")
+        if v["type"] == "layers3d" and st.get("show") in ("focus", "select", "shelve") and st.get("plane") not in (1, 2, 3):
+            bad.append(f"{w}: show {st['show']} には plane(1〜3、下から)が要る")
+    if v["type"] in ("sim", "plot"):
+        f = FIGS.parent / "sims" / f"{v.get('sim')}.json"
+        if v["type"] == "plot" and f.exists():
+            known = set(json.loads(f.read_text()).get("series", {}))
+            for n in {n for st in v.get("stages", []) for n in st.get("show", [])} - known:
+                bad.append(f"{w}: グラフに series「{n}」が無い(あるのは {sorted(known)})")
         if not (FIGS.parent / "sims" / f"{v.get('sim')}.json").exists():
             bad.append(f"{w}: 模型の記録 sims/{v.get('sim')}.json が無い")
         if "模型" not in v.get("credit", ""):

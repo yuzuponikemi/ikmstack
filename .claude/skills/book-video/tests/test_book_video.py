@@ -204,3 +204,21 @@ def test_shift_lines(tmp_path):
     v, d = json.loads((tmp_path / "v.json").read_text()), json.loads((tmp_path / "d.json").read_text())
     assert v[0]["from"] == [2] and v[0]["textAt"] == [3, "三"]
     assert [x["face"] for x in d] == ["smile", "normal", "point", "normal"] and d[3]["telop"]["at"] == [3]
+
+
+def test_new_scenes_are_checked(tmp_path):
+    (tmp_path / "sims").mkdir()
+    (tmp_path / "sims/a.json").write_text(json.dumps({"series": {"線": {}}}))
+    v = example()
+    n = next(i for i, x in enumerate(v) if x["type"] not in ("section", "big") and i > 3)
+    at = v[n]["from"]
+    for bad_v, want in (({"type": "plot", "sim": "a", "credit": "自作の模型", "stages": [{"show": ["無い線"], "at": at}]}, "無い線"),
+                        ({"type": "layers3d", "stages": [{"show": "select", "at": at}]}, "plane"),
+                        ({"type": "cavity", "stages": [{"show": "none", "at": at}]}, "知らない show")):
+        w = list(v)
+        w[n] = {**bad_v, "from": at, "head": "図"}
+        assert want in board(tmp_path, w).stdout
+    w = list(v)
+    w[n] = {"type": "layers3d", "from": at, "head": "図", "stages": [{"show": "select", "plane": 2, "at": at}]}
+    out = board(tmp_path, w).stdout
+    assert "show" not in out and "plane" not in out, out
