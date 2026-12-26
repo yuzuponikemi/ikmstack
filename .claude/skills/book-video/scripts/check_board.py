@@ -25,7 +25,7 @@ FACES = {"Zundamon": {"normal", "smile", "think", "surprise", "smug", "troubled"
 KEYS = {"section": {}, "compare": {"left", "right", "op"}, "cards": {"items"}, "checks": {"rows"}, "flow": {"steps"}, "big": {"text"},
         "graph": {"xLabel", "yLabel", "series"}, "range": {"left", "right"}, "balance": {"notes"},
         "shape": {"shape", "layers"}, "bar": {"parts"}, "matrix": {"xLabel", "yLabel", "items"}, "integral": {"fill", "phases"}, "figure": {"fig", "credit"},
-        "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "plot": {"sim", "stages", "credit"}, "layers3d": {"stages"}, "cavity": {"stages"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
+        "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "plot": {"sim", "stages", "credit"}, "layers3d": {"stages"}, "cavity": {"stages"}, "clip3d": {"clip", "cues"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
 LIMIT = {"rows": 4, "items": 6, "steps": 4, "series": 3, "notes": 3, "layers": 4, "parts": 4, "phases": 3, "marks": 5, "views": 4, "stages": 5, "labels": 10}
 SHOWS = {"layers3d": {"stack", "focus", "all", "gradient", "select", "shelve"}, "cavity": {"rough", "filter", "single", "ring"}}
 bad = []
@@ -119,10 +119,14 @@ for i, v in enumerate(V):
         bad.append(f"{w}: {nxt - s:.0f}秒も同じ図のまま")
     elif nxt - s < {"section": 1.5, "big": 3}.get(v["type"], 5.5):
         bad.append(f"{w}: {nxt - s:.1f}秒しか出ない")
-    if v["type"] not in ("section", "big") and not v.get("head") and i > 0:
+    if v["type"] not in ("section", "big", "clip3d") and not v.get("head") and i > 0:
         bad.append(f"{w}: head が無い")
     if v["type"] == "figure":
         check_figure(v, w, s, nxt)
+    for k, r in (v.get("cues") or {}).items():
+        a = when(r, w)
+        if a is not None and not (s - 0.01 <= a <= nxt):
+            bad.append(f"{w}: 合図 {k} が {a:.1f}秒、場面は {s:.1f}〜{nxt:.1f}秒")
     for st in v.get("stages", []) if v["type"] in SHOWS else []:
         if st.get("show") not in SHOWS[v["type"]]:
             bad.append(f"{w}: 知らない show {st.get('show')}")

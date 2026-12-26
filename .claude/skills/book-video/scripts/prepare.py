@@ -45,7 +45,7 @@ def resolve(x):
     if isinstance(x, list):
         return [resolve(y) for y in x]
     if isinstance(x, dict):
-        return {k: when(v) if k in ("at", "from", "headAt", "subAt", "textAt", "valueAt", "errAt", "fill") else resolve(v) for k, v in x.items()}
+        return {k: {n: when(r) for n, r in v.items()} if k == "cues" else when(v) if k in ("at", "from", "headAt", "subAt", "textAt", "valueAt", "errAt", "fill") else resolve(v) for k, v in x.items()}
     return x
 
 
@@ -87,8 +87,10 @@ for v in visuals:
         v["w"], v["h"] = struct.unpack(">II", src.read_bytes()[16:24])
 # 動きのある図は、いつまで出ているかを知る必要がある
 for v, nxt in zip(visuals, [*visuals[1:], None]):
-    if v["type"] in ("sim", "tweezer3d", "plot", "layers3d", "cavity"):
+    if v["type"] in ("sim", "tweezer3d", "plot", "layers3d", "cavity", "clip3d"):
         v["until"] = nxt["from"] if nxt else lines[-1]["end"]
+    if v["type"] == "clip3d":   # 3Dの映像は、この時刻を使って別に書き出す(章のフォルダ名の下に置く)
+        v["src"] = f"clips/{Path(a.visuals).resolve().parent.name}/{v['clip']}.mp4"
     if v["type"] == "plot":
         v["data"] = json.loads((Path(a.visuals).parent / "sims" / f"{v['sim']}.json").read_text())
     if v["type"] == "sim":

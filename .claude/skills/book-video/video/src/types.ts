@@ -46,6 +46,8 @@ export type Visual = Base & (
   | {type: 'tweezer3d'; until: number; names?: [string, string]; stages: {show: 'beam' | 'trap' | 'array' | 'flood' | 'zone' | 'hide' | 'pair' | 'rydberg' | 'blocked'; text?: string; light?: 'purple' | 'green'; lit?: 'none' | 'both' | 'second'; empty?: boolean; at: number}[]}
   | {type: 'plot'; sim: string; credit: string; until: number; data: PlotData; stages: {show: string[]; text?: string; at: number}[]}
   | {type: 'layers3d'; until: number; stages: {show: 'stack' | 'focus' | 'all' | 'gradient' | 'select' | 'shelve'; plane?: 1 | 2 | 3; text?: string; at: number}[]}
+  /** 全画面の3Dの映像(字幕と声なし)。cues は場面の中の出来事の時刻で、3D側の演出が使う。 */
+  | {type: 'clip3d'; clip: string; src: string; until: number; cues: Record<string, number>}
   | {type: 'cavity'; until: number; stages: {show: 'rough' | 'filter' | 'single' | 'ring'; text?: string; at: number}[]}
   | {type: 'timeline'; items: {year: string; label: string; hot?: boolean; at: number}[]}
   | {type: 'balance'; notes: {text: string; at: number}[]}
