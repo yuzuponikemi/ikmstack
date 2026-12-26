@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>一行のパルス — ARTIQ のしくみ</title>
+<meta name="claude:search" content="ARTIQ で ttl0.pulse(2*us) という一行が、正確な信号になるまでを、解説動画と回せる3Dモデルで見るページ。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d0e10;--ink:#f3f4f5;--sub:#bcc3c8;--ac:#ffd23f;--pn:#22262a;--ln:#3b4147}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.75 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;overflow-x:clip}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}h1{font-size:clamp(32px,5vw,52px);line-height:1.15;font-weight:900;margin:36px 0 10px;text-wrap:balance;word-break:auto-phrase}h2{font-size:clamp(26px,3.6vw,38px);line-height:1.2;font-weight:900;margin:0 0 8px}
+p{margin:0 0 16px;max-width:44em;color:var(--sub)}video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+section{padding:64px 0 0}#v{position:relative;width:100%;height:min(74vh,760px);min-height:420px;background:#07090a;touch-action:pan-y}#v canvas{position:absolute;inset:0;width:100%;height:100%}#o{pointer-events:none}
+#msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--sub);padding:20px;text-align:center}
+.steps{display:flex;flex-wrap:wrap;gap:8px;padding:14px 0}button{font:700 16px/1.2 inherit;font-family:inherit;color:var(--ink);background:var(--pn);border:0;min-height:46px;padding:10px 16px;cursor:pointer}button:hover{background:var(--ln)}button[aria-pressed=true]{background:var(--ac);color:#201400}button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#say{min-height:7.5em}#say h3{font-size:24px;font-weight:900;margin:6px 0 4px;color:var(--ink)}
+dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr);margin:20px 0}dt,dd{margin:0;padding:12px 12px 12px 0;border-top:1px solid var(--ln)}dt{font-weight:700}dd{color:var(--sub)}
+a{color:var(--ac)}footer{padding:48px 0 64px;font-size:15px;color:var(--sub)}
+@media(max-width:600px){dl{display:block}dd{border:0;padding-top:0}#v{height:62vh}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head><body>
+<!-- 書き換えるのは、title・claude:search・下の見出しと説明文・footer。場面と出典の表は page.js -->
+<div class="w"><h1>一行のパルス</h1><p><code>self.ttl0.pulse(2*us)</code>。量子実験などの制御に使われる ARTIQ で、出力を2マイクロ秒だけオンにする一行です。時刻に正確でない Python と CPU を通るのに、なぜ1ナノ秒の単位で正しい信号になるのかを、短い動画と3Dモデルで追います。</p></div>
+<div class="w"><video controls playsinline preload="metadata" src="video.mp4" poster="poster.jpg"></video></div>
+<section><div class="w"><h2>自分で回して見る</h2><p>見たい場面を選び、ドラッグで回します。拡大は2本指か、下の＋と−で。</p><div class="steps" id="st"></div></div>
+<div id="v"><canvas id="g"></canvas><canvas id="o"></canvas><div id="msg">3Dモデルを読み込んでいます</div></div>
+<div class="w"><div class="steps"><button id="zi" aria-label="拡大">＋</button><button id="zo" aria-label="縮小">−</button><button id="rs">視点を戻す</button><button id="pl">動きを止める</button></div><div id="say"></div></div></section>
+<section><div class="w"><h2>それぞれの根拠</h2><dl id="src"></dl></div></section>
+<footer class="w">ARTIQ の公式のページではありません。M-Labs が公開しているコード（コミット 1001a35、2026年6月29日、開発中の版）と説明書を読んで作りました。音声 VOICEVOX:No.7。</footer>
+<script type="module">
+const $ = i => document.getElementById(i), el = (t, x) => Object.assign(document.createElement(t), {textContent: x});
+const {scenes, sources} = await import('./page.js');
+for (const [a, b, links] of sources) { const d = el('dd', b); for (const [n, href] of links) d.append(' ', Object.assign(el('a', n), {href})); $('src').append(el('dt', a), d); }
+try {
+  const {createStage} = await import('./stage.js'), {createDirector} = await import('./director.js'), {THREE, FONT, LOOK, painter, callouts} = await import('./kit.js'), {OrbitControls} = await import('three/addons/controls/OrbitControls.js');
+  const TM = await (await fetch('timing.json')).json(), dr = createDirector(TM), A = scenes(dr);
+  // 名札と、模型の銘板の文字の書体を先に読む(3秒で諦める)
+  const glyphs = JSON.stringify(A) + await (await fetch('stage.js')).text(); await Promise.race([Promise.all([500, 700].map(w => document.fonts.load(w + ' 20px ' + FONT.split(',')[0], glyphs))), new Promise(r => setTimeout(r, 3000))]);
+  const st = createStage($('g')), O = $('o'), c = O.getContext('2d'), cam = st.cam, ct = new OrbitControls(cam, $('g')); $('msg').remove();
+  ct.enableDamping = true; ct.enablePan = false; ct.enableZoom = false; ct.touches.ONE = THREE.TOUCH.ROTATE;
+  let k = 0, t = 0, run = !matchMedia('(prefers-reduced-motion:reduce)').matches, last = 0, visible = true, d0 = 1, pin = 0;
+  const zoom = f => { const v = cam.position.clone().sub(ct.target); cam.position.copy(ct.target).add(v.setLength(Math.min(d0 * 2.2, Math.max(d0 * .3, v.length() * f)))); };
+  // ページの縦送りを奪わないよう、拡大は Ctrl/⌘ + ホイールか2本指だけ
+  $('g').addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(Math.exp(e.deltaY * .01)); } }, {passive: false});
+  $('g').addEventListener('touchmove', e => { if (e.touches.length == 2) { e.preventDefault(); const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (pin) zoom(pin / d); pin = d; } }, {passive: false}); $('g').addEventListener('touchend', () => pin = 0);
+  const view = () => { const [p, g, fov] = A[k].view, P = new THREE.Vector3(...p), G = new THREE.Vector3(...g), wide = $('v').clientWidth / $('v').clientHeight; cam.fov = fov; cam.updateProjectionMatrix(); P.sub(G).multiplyScalar(Math.max(1, 1.45 / wide)).add(G); cam.position.copy(P); ct.target.copy(G); d0 = P.distanceTo(G); ct.update(); };
+  const pick = i => { k = i; t = A[i].from; $('say').replaceChildren(el('h3', A[i].name), el('p', A[i].text)); [...$('st').children].forEach((b, j) => b.setAttribute('aria-pressed', j == i)); view(); };
+  A.forEach((a, i) => { const b = el('button', a.name); b.onclick = () => pick(i); $('st').append(b); });
+  $('zi').onclick = () => zoom(.8); $('zo').onclick = () => zoom(1.25); $('rs').onclick = view; const lab = () => $('pl').textContent = run ? '動きを止める' : '動かす'; $('pl').onclick = () => { run = !run; lab(); }; lab();
+  let r = 1; const fit = () => { const w = $('v').clientWidth, h = $('v').clientHeight; r = LOOK?.supersample ? 1.5 : Math.min(devicePixelRatio || 1, 1.5); st.size(w, h, r); O.width = w * r; O.height = h * r; }; new ResizeObserver(fit).observe($('v')); fit();
+  new IntersectionObserver(e => visible = e[0].isIntersecting).observe($('v')); pick(0);
+  const loop = now => {
+    requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000); last = now; if (!visible) return;
+    const a = A[k]; if (run) { t += dt; if (t > a.to) t = a.from; } ct.update(); st.draw({...dr.state(t), ...a.state}, t);
+    const w = st.w, h = st.h, P = painter(c, w, h); P.u = Math.max(.5, Math.min(.8, w / 1500)); P.F = (s, b = 500) => `${b} ${s * P.u}px ${FONT}`; c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h); callouts(P, st, a.labels.map(l => [l[0], l[1], l[2], 1, l[3]]));
+  }; requestAnimationFrame(loop);
+  window.pick = pick; window.count = A.length; window.ready = 1;
+} catch (e) { console.error(e); const m = $('msg'); if (m) m.textContent = 'この端末では3Dモデルを表示できませんでした。上の動画をご覧ください。'; }
+</script></body></html>
