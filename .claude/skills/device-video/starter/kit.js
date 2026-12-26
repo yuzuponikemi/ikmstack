@@ -9,6 +9,9 @@ import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 export {THREE};
+/** 見た目の差し替え。stage.js の先頭で useLook(ink) のように呼ぶ。呼ばなければ標準の見た目 */
+export let LOOK = null, FONT = '"Zen Kaku Gothic New","Hiragino Sans",sans-serif';
+export const useLook = l => { LOOK = l; FONT = l.font ?? FONT; };
 
 /* ---------- 計算 ---------- */
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -27,7 +30,7 @@ export const std = o => new THREE.MeshStandardMaterial(o);
 export const steel = o => std({color: 0xa9aeb3, metalness: 1, roughness: .38, envMapIntensity: .85, ...o});
 export const add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); parent.add(o); return o; };
 export const cyl = (r, h, seg = 40, rTop = r) => new THREE.CylinderGeometry(rTop, r, h, seg);
-export const box = (parent, w, h, d, mat, x, y, z) => add(parent, new THREE.BoxGeometry(w, h, d), mat, x, y, z);
+export const box = (parent, w, h, d, mat, x, y, z) => add(parent, LOOK?.box?.(w, h, d) ?? new THREE.BoxGeometry(w, h, d), mat, x, y, z);
 /** 肉厚のある筒の輪郭 [半径, 高さ] */
 export const pipe = (ri, ro, y0, y1) => [[ri, y0], [ro, y0], [ro, y1], [ri, y1]];
 /** 輪郭 [[半径, 高さ], ...] を y 軸のまわりに回した形。角はくっきり出る(丸い形は smooth = true) */
@@ -70,6 +73,7 @@ export function plate(parent, text, sub, w, h, x, y, z, bg = '#2a3035') {
 }
 /** 大きさ比べの人(身長 170cm)。cm = 1cm が何単位か。足元が (x, y, z) */
 export function person(parent, cm, x, y, z) {
+  if (LOOK?.person) return LOOK.person({add, std, cyl}, parent, cm, x, y, z);
   const P = new THREE.Group(), body = std({color: 0x3c6f8f, roughness: .8}), leg = std({color: 0x2b3036, roughness: .8});
   for (const s of [-8.5, 8.5]) add(P, new THREE.CapsuleGeometry(6.2, 64, 6, 16), leg, s, 40, 0);
   add(P, new THREE.CapsuleGeometry(13.5, 36, 8, 20), body, 0, 112, 0).scale.z = .7;
@@ -104,7 +108,7 @@ export function beam(parent, p0, p1, r0, r1, color, k = 1) {
     uniforms: {c: {value: new THREE.Color(color)}, k: {value: k}, rev: {value: 1}, t: {value: 0}, w: {value: Math.max(2, L * 2)}},
     vertexShader: `varying vec3 n,v;varying float s;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;v=-p.xyz;s=uv.y;gl_Position=projectionMatrix*p;}`,
     fragmentShader: `uniform vec3 c;uniform float k,rev,t,w;varying vec3 n,v;varying float s;void main(){if(s>rev)discard;float f=abs(dot(normalize(n),normalize(v)));float a=f*f*(.8+.2*sin(s*w*4.-t*9.));gl_FragColor=vec4(c*a*k,a);}`}));
-  m.position.copy(a).addScaledVector(d, .5); m.quaternion.setFromUnitVectors(UP, d.normalize()); m.renderOrder = 5; parent.add(m);
+  m.position.copy(a).addScaledVector(d, .5); m.quaternion.setFromUnitVectors(UP, d.normalize()); m.renderOrder = 5; m.userData.beam = 1; parent.add(m);
   return {o: m, set(on, rev = 1, t = 0) { m.visible = on > .003; const u = m.material.uniforms; u.k.value = k * on; u.rev.value = rev; u.t.value = t; }};
 }
 
@@ -112,7 +116,8 @@ export function beam(parent, p0, p1, r0, r1, color, k = 1) {
  *  mat に別のケーブルの .mat を渡すと、同じ動きを共有する */
 export function cable(parent, pts, r, color, {base = 0x14171a, seg = 90, width = .05, per = 14, mat} = {}) {
   const cu = new THREE.CatmullRomCurve3(pts.map(p => V(...p)), false, 'catmullrom', .3), c = x => ({value: new THREE.Color(x)});
-  const m = mat ?? new THREE.ShaderMaterial({uniforms: {c: c(color), b: c(base), t: {value: 0}, k: {value: 0}, L: {value: cu.getLength() / per}, h: {value: 0}, hk: {value: 0}, w: {value: width}, dir: {value: 1}},
+  const uniforms = {c: c(color), b: c(base), t: {value: 0}, k: {value: 0}, L: {value: cu.getLength() / per}, h: {value: 0}, hk: {value: 0}, w: {value: width}, dir: {value: 1}};
+  const m = mat ?? LOOK?.cableMaterial?.(uniforms, r) ?? new THREE.ShaderMaterial({uniforms,
     vertexShader: `varying float s;varying vec3 n;void main(){s=uv.x;n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `uniform vec3 c,b;uniform float t,k,L,h,hk,w,dir;varying float s;varying vec3 n;void main(){float u=dir>0.?s:1.-s;float p=pow(smoothstep(.72,1.,fract(u*L-t*.8)),2.)*k+exp(-pow((u-h)/w,2.))*hk;float l=.35+.65*max(0.,normalize(n).y*.6+normalize(n).z*.4);gl_FragColor=vec4(b*l+c*p*2.2,1.);}`});
   const o = add(parent, new THREE.TubeGeometry(cu, seg, r, 8), m);
@@ -120,20 +125,21 @@ export function cable(parent, pts, r, color, {base = 0x14171a, seg = 90, width =
 }
 
 /* ---------- 描画 ---------- */
-/** scenes: {名前: {S: THREE.Scene, update(state, t), env?: 周りの明るさ, bloom?: にじみ}} */
+/** scenes: {名前: {S: THREE.Scene, update(state, t), env?: 周りの明るさ, bloom?: にじみ, look?: 見た目ごとの設定}} */
 export function makeStage(canvas, scenes, {capture = false, exposure = 1.05} = {}) {
   const R = new THREE.WebGLRenderer({canvas, antialias: false, preserveDrawingBuffer: capture, powerPreference: 'high-performance'});
-  R.localClippingEnabled = true; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = exposure;
+  R.localClippingEnabled = true; R.toneMapping = LOOK?.dress ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; R.toneMappingExposure = exposure;
   const env = new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(), .04).texture;
   for (const k in scenes) { scenes[k].S.environment = env; scenes[k].S.environmentIntensity = scenes[k].env ?? .6; }
-  const cam = new THREE.PerspectiveCamera(32, 16 / 9, .05, 400), cp = new EffectComposer(R, new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, samples: 4}));
+  if (LOOK?.dress) { R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; for (const k in scenes) scenes[k].meshes = LOOK.dress(scenes[k].S, scenes[k].look, capture); }
+  const cam = new THREE.PerspectiveCamera(32, 16 / 9, LOOK?.near ?? .05, 400), cp = new EffectComposer(R, new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, samples: 4}));
   const rp = new RenderPass(Object.values(scenes)[0].S, cam), bl = new UnrealBloomPass(new THREE.Vector2(4, 4), .4, .55, .95);
-  cp.addPass(rp); cp.addPass(bl); cp.addPass(new OutputPass()); let W = 0, H = 0;
+  const ln = LOOK?.linePass?.(R, cam, LOOK.line ?? 1.5); cp.addPass(rp); cp.addPass(ln ?? bl); cp.addPass(new OutputPass()); let W = 0, H = 0;
   return {
     R, cam, get w() { return W; }, get h() { return H; },
-    size(w, h, d = 1) { W = w; H = h; R.setPixelRatio(d); R.setSize(w, h, false); cp.setPixelRatio(d); cp.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); },
+    size(w, h, d = 1) { W = w; H = h; R.setPixelRatio(d); R.setSize(w, h, false); cp.setPixelRatio(d); cp.setSize(w, h); ln?.resize(w, h, d); cam.aspect = w / h; cam.updateProjectionMatrix(); },
     look(k) { cam.position.set(...k.p); cam.fov = k.fov; cam.updateProjectionMatrix(); cam.lookAt(...k.g); cam.updateMatrixWorld(); },
-    draw(s, t) { const a = scenes[s.scene]; rp.scene = a.S; a.update(s, t); bl.strength = a.bloom ?? .35; cp.render(); },
+    draw(s, t) { const a = scenes[s.scene]; rp.scene = a.S; a.update(s, t); if (ln) { ln.S = a.S; ln.meshes = a.meshes; ln.soft = a.look?.soft; } bl.strength = a.bloom ?? .35; cp.render(); },
     project(x, y, z) { const v = V(x, y, z).project(cam); return {x: (v.x * .5 + .5) * W, y: (-v.y * .5 + .5) * H, ok: v.z < 1}; },
   };
 }
@@ -166,21 +172,20 @@ export function makeTimeline(TM, {chapters, cuts, cameras}) {
 }
 
 /* ---------- 画面の文字 ---------- */
-export const FONT = '"Zen Kaku Gothic New","Hiragino Sans",sans-serif';
 export const SUB = '#c3cbcf', INK = '#201400';
 /** 座標は 1920×1080 で書く。boxes に置いた物の範囲が残り、render.mjs check が重なりを調べる */
 export function painter(c, w, h) {
   const u = w / 1920, F = (s, weight = 500) => `${weight} ${s * u}px ${FONT}`, boxes = [];
   const P = {
-    c, u, w, h, F, boxes,
+    c, u, w, h, F, boxes, col: LOOK?.col ?? (x => x),
     /** a が 0 より大きいときだけ fn を描く(a = 濃さ) */
     group(a, fn) { if (a > .005) { c.save(); c.globalAlpha *= a; P.alpha = a; fn(); c.restore(); P.alpha = 1; } }, alpha: 1,
     text(s, x, y, size, weight = 500, color = '#fff', align = 'left') {
-      c.shadowColor = 'rgba(0,0,0,.9)'; c.shadowBlur = color == INK ? 0 : 9 * u; c.font = F(size, weight); c.fillStyle = color; c.textAlign = align; c.textBaseline = 'alphabetic'; c.fillText(s, x * u, y * u); c.shadowBlur = 0;
+      c.shadowColor = 'rgba(0,0,0,.9)'; c.shadowBlur = LOOK || color == INK ? 0 : 9 * u; c.font = F(size, weight); c.textAlign = align; c.textBaseline = 'alphabetic'; LOOK?.text?.(P, s, x, y); c.fillStyle = LOOK && P.plain ? P.col('#fff') : P.col(color); c.fillText(s, x * u, y * u); c.shadowBlur = 0;
       const W = c.measureText(s).width / u, X = align == 'left' ? x : align == 'right' ? x - W : x - W / 2; if (P.alpha > .5) boxes.push({kind: 'text', name: s, x: X, y: y - size * .85, w: W, h: size});
     },
-    rect(x, y, W, H, color) { c.fillStyle = color; c.fillRect(x * u, y * u, W * u, H * u); },
-    panel(x, y, W, H) { P.rect(x, y, W, H, 'rgba(14,16,18,.88)'); if (P.alpha > .5) boxes.push({kind: 'panel', name: `説明板 ${x},${y}`, x, y, w: W, h: H}); },
+    rect(x, y, W, H, color) { c.fillStyle = (LOOK?.fill ?? P.col)(color); c.fillRect(x * u, y * u, W * u, H * u); },
+    panel(x, y, W, H) { if (LOOK?.card) LOOK.card(P, x, y, W, H, 22); else P.rect(x, y, W, H, 'rgba(14,16,18,.88)'); boxes.push({kind: 'panel', faint: P.alpha <= .5, name: `説明板 ${x},${y}`, x, y, w: W, h: H}); },
   };
   return P;
 }
@@ -189,12 +194,12 @@ export function callouts(P, st, list) {
   const {c, u, w: cw, h: ch, F} = P;
   for (const [tx, sub, p, al, off] of list) {
     if (al < .01) continue; const q = st.project(...p); if (!q.ok) continue;
-    const x = q.x + off[0] * u, y = q.y + off[1] * u; c.globalAlpha = al; c.strokeStyle = '#fff'; c.lineWidth = 1.6 * u;
+    const x = q.x + off[0] * u, y = q.y + off[1] * u; c.globalAlpha = al; c.strokeStyle = LOOK?.LINE ?? '#fff'; c.lineWidth = (LOOK?.LINE ? 3.4 : 1.6) * u;
     c.font = F(27, 700); const w1 = c.measureText(tx).width; c.font = F(20); const W = Math.max(w1, sub ? c.measureText(sub).width : 0) + 28 * u, H = (sub ? 74 : 48) * u;
     const bx = clamp(off[0] >= 0 ? x : x - W, 4, cw - W - 4), by = clamp(off[1] < 0 ? y - H : y, 4, ch - H - 4);
-    c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(x, y); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(q.x, q.y, 4.5 * u, 0, 7); c.fill();
-    c.fillStyle = 'rgba(14,16,18,.82)'; c.fillRect(bx, by, W, H); c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    c.font = F(27, 700); c.fillText(tx, bx + 14 * u, by + 33 * u); if (sub) { c.font = F(20); c.fillStyle = SUB; c.fillText(sub, bx + 14 * u, by + 60 * u); } c.globalAlpha = 1;
+    c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(x, y); c.stroke(); c.fillStyle = LOOK?.LINE ?? '#fff'; c.beginPath(); c.arc(q.x, q.y, (LOOK?.LINE ? 7 : 4.5) * u, 0, 7); c.fill();
+    if (LOOK?.card) LOOK.card(P, bx / u, by / u, W / u, H / u, 14, undefined, 3.4, 4); else { c.fillStyle = 'rgba(14,16,18,.82)'; c.fillRect(bx, by, W, H); } c.fillStyle = P.col('#fff'); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    c.font = F(27, 700); c.fillText(tx, bx + 14 * u, by + 33 * u); if (sub) { c.font = F(20); c.fillStyle = P.col(SUB); c.fillText(sub, bx + 14 * u, by + 60 * u); } c.globalAlpha = 1;
     if (al > .5) P.boxes.push({kind: 'label', name: tx, x: bx / u, y: by / u, w: W / u, h: H / u, off: q.x < 0 || q.x > cw || q.y < 0 || q.y > ch});
   }
 }
@@ -218,20 +223,21 @@ export function splitCaption(tx) {
 /** 毎コマの共通部分(上下の影・名札・章の名前・注記・字幕・暗転・出典)。panels(P, t) が装置ごとの説明板 */
 export function drawOverlay(c, w, h, t, tl, st, {labels = [], note = () => '', panels = () => {}, credits}) {
   const P = painter(c, w, h), {u} = P, D = tl.D; c.clearRect(0, 0, w, h);
-  for (const [y0, y1, a, b] of [[0, .15, .72, 0], [.8, 1, 0, .72]]) { const g = c.createLinearGradient(0, h * y0, 0, h * y1); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, `rgba(0,0,0,${b})`); c.fillStyle = g; c.fillRect(0, h * y0, w, h * (y1 - y0)); }
+  if (!LOOK?.caption) for (const [y0, y1, a, b] of [[0, .15, .72, 0], [.8, 1, 0, .72]]) { const g = c.createLinearGradient(0, h * y0, 0, h * y1); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, `rgba(0,0,0,${b})`); c.fillStyle = g; c.fillRect(0, h * y0, w, h * (y1 - y0)); }
   callouts(P, st, labels.map(l => [l[0], l[1], l[2], win(t, l[3], l[4], .35), l[5]]));
   panels(P, t);
   P.group(t > 1 && t < D - 7 ? 1 : 0, () => P.text(note(tl.sceneAt(t)), 1790, 86, 22, 500, '#dfe5e8', 'right'));
-  const c2 = tl.chapters[1]; if (c2) P.group(ss(t, tl.chT[c2[0]], tl.chT[c2[0]] + .6) * (1 - ss(t, D - 7.4, D - 6.8)), () => P.text(tl.chapters[tl.chapterAt(t)][1], 130, 96, 38, 700));
+  const c2 = tl.chapters[1]; if (c2) P.group(ss(t, tl.chT[c2[0]], tl.chT[c2[0]] + .6) * (1 - ss(t, D - 7.4, D - 6.8)), () => { const s = tl.chapters[tl.chapterAt(t)][1]; LOOK?.chapter ? LOOK.chapter(P, s) : P.text(s, 130, 96, 38, 700); });
   for (const k in tl.lines) {
     const [s, e, tx] = tl.lines[k]; if (t < s - .1 || t > e + .25) continue;
     const chunks = splitCaption(tx), f = clamp((t - s) / (e - s), 0, .9999) * tx.length; let acc = 0, cur = chunks[0]; for (const q of chunks) { if (f >= acc) cur = q; acc += q.length; } cur = cur.replace(/、$/, '');
+    if (LOOK?.caption) { P.boxes.push({kind: 'caption', name: cur, ...LOOK.caption(P, cur)}); continue; }
     c.font = P.F(42, 700); c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineWidth = 9 * u; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(cur, w / 2, h - 72 * u); c.fillStyle = '#fff'; c.fillText(cur, w / 2, h - 72 * u);
     const W = c.measureText(cur).width / u; P.boxes.push({kind: 'caption', name: cur, x: 960 - W / 2, y: 972, w: W, h: 48});
   }
-  const f = tl.fade(t); if (f > 0) { c.fillStyle = `rgba(4,6,7,${f})`; c.fillRect(0, 0, w, h); }
+  const f = tl.fade(t); if (f > 0) { if (LOOK?.fade) LOOK.fade(c, w, h, f); else { c.fillStyle = `rgba(4,6,7,${f})`; c.fillRect(0, 0, w, h); } }
   P.group(ss(t, D - 6.6, D - 5.8), () => {
-    c.fillStyle = 'rgba(8,10,11,.9)'; c.fillRect(0, 0, w, h); P.boxes.length = 0; P.text('この映像のもとにした資料', 240, 280, 44, 700); let y = 370;
+    c.fillStyle = P.col('rgba(8,10,11,.9)'); c.fillRect(0, 0, w, h); P.boxes.length = 0; P.plain = true; P.text('この映像のもとにした資料', 240, 280, 44, 700); let y = 370;
     for (const [a, b] of credits.sources) { P.text(a, 240, y, 28, 500, SUB); P.text(b, 700, y, 28, 700); y += 62; }
     y += 62; for (const s of credits.notes) { P.text(s, 240, y, 26, 500, '#e3e8ea'); y += 40; } P.text(credits.voice, 240, y + 30, 26, 500, SUB);
   });

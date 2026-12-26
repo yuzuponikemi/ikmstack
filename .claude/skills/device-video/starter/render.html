@@ -1,21 +1,21 @@
 <!DOCTYPE html><html lang="ja"><meta charset="utf-8"><title>render</title>
-<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Zen+Maru+Gothic:wght@500;700;900&display=block" rel="stylesheet">
 <style>body{margin:0;background:#000;font-family:"Zen Kaku Gothic New"}</style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <canvas id="o"></canvas><script type="module">
 // 書き出し専用の画面。render.mjs が開いて、1コマずつ画像を受け取る
-import {createStage} from './stage.js';import {createDirector, overlay} from './director.js';
+import {createStage} from './stage.js';import {createDirector, overlay} from './director.js';import {FONT, LOOK} from './kit.js';
 const W = 1920, H = 1080, get = async f => (await fetch(f)).text(), TM = JSON.parse(await get('timing.json'));
 // 使う文字の書体を先に全部読む(読み込み前に描くと、別の書体になる)
 const glyphs = (await Promise.all(['director.js', 'stage.js', 'kit.js', 'timing.json'].map(get))).join('');
-for (const w of [500, 700, 900]) await document.fonts.load(w + ' 40px "Zen Kaku Gothic New"', glyphs); await document.fonts.ready;
+for (const w of [500, 700, 900]) await document.fonts.load(w + ' 40px ' + FONT.split(',')[0], glyphs); await document.fonts.ready;
 const mk = (w, h) => Object.assign(document.createElement('canvas'), {width: w, height: h});
-const gl = document.createElement('canvas'), st = createStage(gl, {capture: true}), dr = createDirector(TM); st.size(W, H, 1);
+const gl = document.createElement('canvas'), st = createStage(gl, {capture: true}), dr = createDirector(TM); st.size(W, H, LOOK?.supersample ?? 1);
 const o = document.getElementById('o'); o.width = W; o.height = H; const c = o.getContext('2d', {willReadFrequently: true}), ov = mk(W, H), oc = ov.getContext('2d');
 const send = async (cv, q) => { const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', q)); await fetch('/f', {method: 'POST', body: b}); };
 window.D = dr.D; window.gpu = (() => { const g = st.R.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; })();
 window.text = t => { st.look(dr.camera(t)); return overlay(oc, W, H, t, dr, st); };
-window.frame = t => { st.look(dr.camera(t)); st.draw(dr.state(t), t); overlay(oc, W, H, t, dr, st); c.drawImage(gl, 0, 0); c.drawImage(ov, 0, 0); };
+window.frame = t => { st.look(dr.camera(t)); st.draw(dr.state(t), t); overlay(oc, W, H, t, dr, st); c.drawImage(gl, 0, 0, W, H); c.drawImage(ov, 0, 0); };
 window.shot = async (t, q = .95) => { frame(t); await send(o, q); };
 // 何コマも並べた一覧(縦4×横4)
 window.sheet = async ts => { const s = mk(1920, 1080 / 4 * Math.ceil(ts.length / 4)), x = s.getContext('2d'); ts.forEach((t, i) => { frame(t); const X = i % 4 * 480, Y = Math.floor(i / 4) * 270; x.drawImage(o, X, Y, 480, 270); x.font = '700 20px sans-serif'; x.fillStyle = '#000'; x.fillRect(X, Y + 246, 64, 24); x.fillStyle = '#fff'; x.fillText(t.toFixed(1), X + 5, Y + 265); }); await send(s, .9); };

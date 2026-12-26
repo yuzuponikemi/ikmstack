@@ -1,6 +1,9 @@
 // 例題: 回転する陽極をもつX線管。ここを自分の装置に書き換える。
 // 単位: 1 = 1cm。y が管の軸。寸法は説明のための仮の値。
 import {THREE, V, TAU, ss, rng, std, steel, add, cyl, pipe, lathe, bolts, makeCutter, particles, beam, makeStage} from './kit.js';
+// 図鑑イラスト風にするなら、上の import に useLook を足し、次の2行を生かす(references/craft.md「見た目」)
+// import {ink} from './ink.js';
+// useLook(ink);
 export const COL = {e: 0x3db4ff, x: 0xffd23f, hot: 0xff5a2a};
 export const SPOT = [3.2, -.75, 0];   // 電子が当たる場所
 
@@ -27,7 +30,7 @@ function buildTube() {
   const N = 500, el = particles(S, N, .16), r = rng(5), seed = Array.from({length: N}, () => [r(), (r() - .5) * .3, (r() - .5) * .9]);
   const xr = beam(S, SPOT, [11, -.75, 0], .12, .95, COL.x, 1.1), glow = new THREE.PointLight(COL.hot, 0, 6); glow.position.set(3.4, .2, .6); S.add(glow);
   const key = new THREE.DirectionalLight(0xfff4e6, 1.6); key.position.set(8, 14, 16); S.add(key); const rim = new THREE.DirectionalLight(0xbfd6ff, .8); rim.position.set(-14, 8, -12); S.add(rim);
-  return {S, env: .6, bloom: .4, update(s, t) {
+  return {S, env: .6, bloom: .4, look: {bg: 0x7fd6c6}, update(s, t) {
     cut.set(s.cut); rotor.rotation.y = s.spin; fil.material.color.setRGB(.13 + 2.8 * s.heat, .13 + 1.1 * s.heat, .13 + .3 * s.heat);
     track.material.color.setRGB(1.5 * s.hot, .45 * s.hot, .1 * s.hot); glow.intensity = 14 * s.hot;
     seed.forEach(([a, x, z], i) => { const u = (a + t * .7) % 1, k = s.beam * ss(u, 0, .06) * (u < s.reach ? 1 : 0); el.set(i, 3.2 + x * (1 - .5 * u), 2.75 - 3.45 * u, z * (1 - .6 * u), .4 * k, .85 * k, 1.4 * k); }); el.done();

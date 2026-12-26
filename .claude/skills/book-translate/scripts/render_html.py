@@ -21,6 +21,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I leaves the script dir off the path
 import guide as guide_mod
 import refs as refs_mod
+import words as words_mod
 from texmath import display_math, inline_math   # TeX math from LaTeX books -> MathML
 
 CSS = r"""
@@ -126,12 +127,12 @@ a:focus-visible,.blk:focus-visible{outline:2px solid var(--accent);outline-offse
 h1,h2,h3,h4,li[id]{scroll-margin-top:4rem}
 .flash{animation:flash 1.6s ease-out}
 @keyframes flash{0%,40%{background:color-mix(in srgb,var(--accent) 22%,transparent)}100%{background:transparent}}
-.backbtn{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:8;
+.backbtn{position:fixed;left:calc(var(--side) + max(16px,env(safe-area-inset-left,0px)));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:8;
   font-family:var(--sans);font-size:.9rem;min-height:2.6rem;padding:.4rem 1rem;border:1px solid var(--rule);border-radius:999px;
   background:var(--paper);color:var(--accent);box-shadow:0 4px 16px rgb(0 0 0/.14);cursor:pointer}
 .backbtn[hidden],.peek[hidden]{display:none}
-.peek{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom,0px));z-index:9;
-  width:min(36rem,calc(100vw - 24px));max-height:45vh;display:flex;flex-direction:column;background:var(--paper);
+.peek{position:fixed;left:calc(50% + var(--side)/2);transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom,0px));z-index:9;
+  width:min(36rem,calc(100vw - var(--side) - 24px));max-height:45vh;display:flex;flex-direction:column;background:var(--paper);
   border:1px solid var(--rule);border-radius:10px;box-shadow:0 8px 32px rgb(0 0 0/.2);font-size:.92rem;line-height:1.75}
 .peek .pk-body{overflow:auto;padding:1rem 1.1rem .4rem}
 .peek .pk-bar{display:flex;gap:.5rem;justify-content:flex-end;padding:.5rem .8rem .7rem;border-top:1px solid var(--rule)}
@@ -214,7 +215,14 @@ def _link(m):
     return f'<a href="{url}" class="in"' + (f' data-peek="{peek}"' if peek else "") + f">{text}</a>"
 
 
-def inline(s: str, fn_prefix="fn") -> str:
+def png_size(path):
+    b = open(os.path.join("data/src", path), "rb").read(24)
+    if b[:8] != b"\x89PNG\r\n\x1a\n": raise SystemExit(f"{path}: figure panels need a PNG")
+    return int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")
+
+
+def inline(s: str, fn_prefix="fn", words=None) -> str:
+    """words: a words.Words, to make the terms and symbols of this block open their explanation"""
     s = html.escape(s, quote=False)
     codes = []                       # keep code spans away from the emphasis / link rules
     s = re.sub(r"`([^`]+)`", lambda m: codes.append(m.group(1)) or f"\x00{len(codes) - 1}\x00", s)
@@ -223,7 +231,12 @@ def inline(s: str, fn_prefix="fn") -> str:
     s = re.sub(r"\[\^(\d+)\]", lambda m: f'<sup id="r{m.group(1)}"><a href="#{fn_prefix}{m.group(1)}" class="in fn">{m.group(1)}</a></sup>', s)
     # inner brackets may be text, but not a link: "[[37](#ref)](Fig. …" is a bracketed citation, then a parenthesis
     s = re.sub(r"\[((?:[^\[\]]|\[[^\[\]]*\](?!\())+)\]\(([^)]+)\)", _link, s)
-    return re.sub(r"\x00(\d+)\x00", lambda m: inline_math(codes[int(m.group(1))]) or f"<code>{codes[int(m.group(1))]}</code>", s)
+    seen = words.seen if words else None
+    if words: s = words.text(s, seen)
+    def code(m):
+        c = codes[int(m.group(1))]; mml = inline_math(c)
+        return (words.math(c, mml, seen) if words else mml) if mml else f"<code>{c}</code>"
+    return re.sub(r"\x00(\d+)\x00", code, s)
 
 
 def en_inline(s: str) -> str:
@@ -271,6 +284,7 @@ def main():
                    "figure": "<figure>"}[t]
 
     guide = guide_mod.Guide(re.sub(r"\.src\.jsonl$", ".guide.json", a.src), src)
+    words = words_mod.Words(re.sub(r"\.src\.jsonl$", ".words.json", a.src), src, tr)
     cites = refs_mod.popups()        # abstracts of the cited papers (refs.py), {} for a book without them
     map_at = None
     first_heading = True
@@ -306,6 +320,7 @@ def main():
         if u.get("anchors") and k != "heading":
             body.append(f'<span id="{u["id"]}" class="anc"></span>')     # link target
         if k == "heading":
+            if words: words.seen.clear()      # terms are marked once per section
             in_aside = any(c["t"] == "aside" for c in ctx)
             if any(c["t"] == "div" and c.get("dt") == "example" for c in ctx):
                 body.append(f'<p class="ex-t blk" tabindex="0">{inline(ja)}</p>{en}')
@@ -321,18 +336,19 @@ def main():
         elif k == "code":
             mml, no = display_math(u["text"])
             if mml:
-                body.append(f'<div class="math">{mml}' + (f'<span class="eqno">({no})</span>' if no else "") + "</div>")
+                body.append(f'<div class="math">{mml}' + (f'<span class="eqno">({no})</span>' if no else "") + "</div>" + (words.eq(u["id"]) if words else ""))
             else:
                 body.append(f"<pre>{html.escape(u['text'])}</pre>")
         elif k == "image":
             pass          # the <img> was written when its figure opened
         elif k == "cell":
             tg = "th" if u.get("th") else "td"
-            body.append(f'<{tg}><div class="blk" tabindex="0">{inline(ja)}</div>{en}</{tg}>' if u["text"] else f"<{tg}></{tg}>")
+            body.append(f'<{tg}><div class="blk" tabindex="0">{inline(ja, words=words)}</div>{en}</{tg}>' if u["text"] else f"<{tg}></{tg}>")
         elif k == "caption" and any(c["t"] == "table" for c in ctx):
             body.append(f'<caption><span class="blk" tabindex="0">{inline(ja)}</span>{en}</caption>')
         elif k == "caption":
-            body.append(f'<figcaption class="blk" tabindex="0">{inline(ja)}</figcaption>{en}' + (guide.fig(u["id"]) if guide else ""))
+            body.append(f'<figcaption class="blk" tabindex="0">{inline(ja, words=words)}</figcaption>{en}'
+                        + (words.fig(u["id"]) if words else "") + (guide.fig(u["id"]) if guide else ""))
         elif k == "term":
             body.append(f'<dt class="blk" tabindex="0">{inline(ja)}</dt><dd class="en" lang="en">{en_inline(u["text"])}</dd>')
         elif k == "byline":
@@ -341,14 +357,14 @@ def main():
             body.append(f'<p class="attr blk" tabindex="0">— {inline(ja)}</p>{en}')
         else:
             wrap_dd = any(c["t"] == "dl" for c in ctx)
-            p = f'<p class="blk" tabindex="0">{inline(ja)}</p>{en}'
+            p = f'<p class="blk" tabindex="0">{inline(ja, words=None if u["id"] in cites else words)}</p>{en}'
             if guide and k == "para": p = guide.para(u["id"], p)
             if (cites.get(u["id"]) or {}).get("ja"):      # open the abstract from the reference list too
                 PEEKS.setdefault(u["id"], (ja, u["text"]))
                 p = p.replace("</p>", f' <a href="#{u["id"]}" class="in abs-b" data-peek="{u["id"]}">要旨</a></p>', 1)
             body.append(f"<dd>{p}</dd>" if wrap_dd else p)
     close_to(0)
-    if guide: body.insert(map_at, guide.head())
+    if guide: body.insert(map_at, guide.head(words.all() if words else ""))
 
     note_html = ""
     if notes:
@@ -467,20 +483,24 @@ showBack();
         side_css, side_btn = sb.CSS, '<button type="button" class="side-btn" aria-label="目次を開く">☰ 目次</button>'
         js = js.replace("</script>", sb.JS + "</script>")
     if cites: side_css += refs_mod.CSS
+    if words: side_css += words_mod.CSS
     if guide: side_css += guide_mod.CSS; js = js.replace("</script>", guide_mod.JS + "</script>")
+    if words: js = js.replace("</script>", words_mod.JS + "</script>")
+    panel = PANEL.replace('<button type="button" class="reset"', words_mod.PANEL_ROW + '<button type="button" class="reset"') if words else PANEL
     doc = (f'<!doctype html><html lang="ja"><head><meta charset="utf-8">'
            f'<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
            f'<meta name="claude:viewport-fit-sides" content="cover">'
            f"<title>{html.escape(a.title)}</title>{FONTS}<style>{CSS}{side_css}</style></head><body>{side_html}"
            f'<div class="bar"><div class="in">{side_btn}<a href="{a.back}">← 表紙</a><span class="sp"></span>'
-           f'<label><input type="checkbox" id="sw"> <span>原文<span class="opt">も表示</span></span></label>{guide_mod.SWITCH if guide else ""}{PANEL}</div></div>'
+           f'<label><input type="checkbox" id="sw"> <span>原文<span class="opt">も表示</span></span></label>{guide_mod.SWITCH if guide else ""}{panel}</div></div>'
            f'<main><p class="lic">自分専用の訳({html.escape(a.license)})。段落をタップするとその段落の原文が出ます。</p>'
            + "\n".join(body) + note_html + pager + "</main>"
            + '<button type="button" id="backbtn" class="backbtn" hidden>← 戻る</button>'
            + '<div id="peek" class="peek" role="dialog" aria-label="リンク先" hidden><div class="pk-body">'
              '<div class="pk-ja"></div><div class="pk-orig" lang="en"></div></div>'
-             '<div class="pk-bar"><button type="button" class="pk-en" aria-pressed="false">原文</button><span class="sp"></span>'
+             '<div class="pk-bar"><button type="button" class="pk-en" aria-pressed="false">原文</button>' + (words_mod.PREV if words else "") + '<span class="sp"></span>'
              '<button type="button" class="pk-go">そこへ移動</button><button type="button" class="pk-x">閉じる</button></div></div>'
+           + ('<script type="application/json" id="word-data">' + json.dumps(words.data(png_size), ensure_ascii=False).replace("</", "<\\/") + "</script>" if words else "")
            + '<script type="application/json" id="peek-data">'
            + json.dumps({k: refs_mod.popup_html(cites[k], ja, inline) if k in cites else {"ja": inline(ja), "en": en_inline(en)}
                          for k, (ja, en) in list(PEEKS.items())},

@@ -110,7 +110,7 @@ class Guide:
         return (f'<div class="g-fig" id="g-{k}"><div><b>見る所</b>{e(f[0])}</div>'
                 f'<div><b>分かること</b>{e(f[1])}</div></div>') if f else ""
 
-    def head(self):
+    def head(self, more=""):
         link = lambda k, t: f'<a class="in" href="#g-{k}">{e(t)}</a>'
         name = lambda k: f"図{self.figno[k]}" if k in self.figno else self.d["notes"][k]["tag"]
         rows = "".join(f'<dt>{e(a)}</dt><dd>{e(b)} {" ".join(link(k, "→ " + name(k)) for k in ids)}</dd>' for a, b, ids in self.d["map"])
@@ -118,7 +118,7 @@ class Guide:
         prim = "".join(f"<dt>{e(a)}</dt><dd>{e(b)}</dd>" for a, b in self.d["primer"])
         return (f'<section class="g-map"><div class="g-h">論文の地図</div><dl>{rows}</dl>'
                 f'<div class="g-path"><div class="g-h">短く読むなら、この順で</div><ol>{path}</ol></div>'
-                f'<details><summary>先に知っておくと楽な言葉{OUT}</summary><dl>{prim}</dl></details>'
+                f'<details><summary>先に知っておくと楽な言葉{OUT}</summary><dl>{prim}</dl></details>{more}'
                 f'<div class="g-src">要点と図の説明は、論文の本文と図をもとにまとめたもの。{OUT} の付いた説明は、論文にない一般知識や読み方の注意で、誤りがあるかもしれない。</div></section>')
 
 
