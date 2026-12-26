@@ -3,9 +3,9 @@ render_html.py uses it when data/<ch>.guide.json exists:
   {"map":    [[label, text, [unit no, ...]], ...],      the paper in one screen, linked to its paragraphs
    "path":   [[unit no, what it tells], ...],            paragraphs/figures for a short read
    "primer": [[term, explanation], ...],                what the authors assume the reader knows
-   "notes":  {unit no: {"tag": role, "pt": point, "sup": [[question, answer], ...]}},
+   "notes":  {unit no: {"tag": role, "one": the point in one line, "pt": the details, "sup": [[question, answer], ...]}},
    "figs":   {caption's unit no: [where to look, what it shows]}}
-Unit no is the part of the unit id after "<ch>-". "pt" and "figs" say only what the paper says; anything from outside
+Unit no is the part of the unit id after "<ch>-". "one", "pt" and "figs" say only what the paper says; anything from outside
 the paper goes in "sup"/"primer", which the page marks as such."""
 import html, json, os, re
 
@@ -21,7 +21,8 @@ CSS = """
 .g-map details dl{display:block;margin-top:.4rem}.g-map details dt{color:var(--ink);margin-top:.5rem}
 .g-n{font-family:var(--sans);font-size:.82rem;line-height:1.7;border-left:2px solid var(--accent);padding:.1rem 0 .1rem .8rem;margin:1.4rem 0 .5rem}
 .g-tag{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.05em;color:var(--accent);margin-right:.6em}
-.g-n.key{background:color-mix(in srgb,var(--accent) 9%,transparent);padding-block:.5rem;border-radius:0 6px 6px 0}
+.g-one{font-size:.92rem;font-weight:700;line-height:1.6;margin:.1rem 0 .25rem}
+.g-n.key{background:color-mix(in srgb,var(--accent) 9%,transparent);padding-block:.5rem;padding-right:.7rem;border-radius:0 6px 6px 0}
 .g-map summary,.g-n summary{cursor:pointer;color:var(--muted)}
 .g-n details{margin-top:.3rem;border-top:1px dashed var(--rule);padding-top:.2rem}
 .g-n details div{color:var(--muted);padding:.1rem 0 .3rem}
@@ -81,8 +82,9 @@ class Guide:
         k = uid.split("-", 1)[1]; n = self.d["notes"].get(k)
         if not n: return body
         sup = "".join(f"<details><summary>{e(q)}{OUT}</summary><div>{e(a)}</div></details>" for q, a in n.get("sup", []))
+        one = f'<div class="g-one">{e(n["one"])}</div>' if n.get("one") else ""
         key = " key" if n["tag"] in ("提案", "主結果") else ""
-        return (f'<div class="g" id="g-{k}"><div class="g-n{key}" role="note"><span class="g-tag">{e(n["tag"])}</span>{e(n["pt"])}{sup}</div>'
+        return (f'<div class="g" id="g-{k}"><div class="g-n{key}" role="note"><span class="g-tag">{e(n["tag"])}</span>{one}{e(n["pt"])}{sup}</div>'
                 f'<div class="g-b">{body}</div></div>')
 
     def fig(self, uid):
