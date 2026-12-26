@@ -282,12 +282,12 @@ const Body = ({v}: {v: Visual}) => {
             {v.parts.map((x, i) => {
               const k = Math.min(1, pop(x.at));
               return <div key={i} style={{width: `${(x.value / total) * 100}%`, background: [BLUE, ORANGE, RED, GREEN][i % 4], opacity: k, ...row}}>
-                {x.value / total >= 0.12 ? <Text size={x.value / total > 0.3 ? 60 : 38} color="#fff">{`${x.value}${v.unit ?? '%'}`}</Text> : null}</div>;
+                {x.value / total >= 0.12 ? <Text size={x.value / total > 0.3 ? 60 : 38} color="#fff">{/約|およそ/.test(x.label) ? `約${x.value}${v.unit ?? '%'}` : `${x.value}${v.unit ?? '%'}`}</Text> : null}</div>;
             })}
           </div>
           <div style={{display: 'flex', flexDirection: 'column', gap: 12, marginTop: 26}}>
             {v.parts.map((x, i) => <Pop key={i} at={x.at} style={{display: 'flex', alignItems: 'center', gap: 18}}>
-              <div style={{width: 34, height: 34, borderRadius: 8, background: [BLUE, ORANGE, RED, GREEN][i % 4]}} /><Text size={fitText(`${x.label} ${x.value}%`, 780, 38)}>{`${x.label}  ${x.value}${v.unit ?? '%'}`}</Text></Pop>)}
+              <div style={{width: 34, height: 34, borderRadius: 8, background: [BLUE, ORANGE, RED, GREEN][i % 4]}} /><Text size={fitText(`${x.label} ${x.value}%`, 780, 38)}>{/\d/.test(x.label) ? x.label : `${x.label}  ${x.value}${v.unit ?? '%'}`}</Text></Pop>)}
           </div>
         </div>
       );

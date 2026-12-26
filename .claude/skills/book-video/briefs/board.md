@@ -27,7 +27,7 @@
 | `graph` | 増え方・減り方のイメージ | `xLabel`、`yLabel`、`series`: `[{shape,label,at}]`(shape は flat/linear/super/down、最大3本、label は7字以内) |
 | `range` | 両端のある幅 | `left` / `right`: `{label,sub?,at}`、`mid?`: `{label,at,pos?}`(pos は 0=左端〜1=右端、省くと中央) |
 | `shape` | 層の形そのものが要点(ピラミッドなど) | `shape`(pyramid 下が広い / inverted 上が広い / hourglass 真ん中が細い)、`layers`: `[{label,at}]`(上から順、2〜4層)、`notes?`: `[{text,at}]`(最大3、1行8字くらい) |
-| `bar` | 全体に占める割合 | `parts`: `[{label,value,at}]`(value は数。「約」は見出しか label に書く)、`unit?`(既定 %) |
+| `bar` | 全体に占める割合 | `parts`: `[{label,value,at}]`(value は数。「約」は label に書くと、帯の中の数にも付く。label に数字を書くと、横に値を重ねて出さない)、`unit?`(既定 %) |
 | `matrix` | 2つの軸の上に例を置く | `xLabel`、`yLabel`、`xEnds?` / `yEnds?`: `["小さい","大きい"]`、`items`: `[{label,x,y,at}]`(x・y は 0〜1、label は1行8字で2行まで) |
 | `array` | 2種類のものが交互に並ぶ格子に、光や操作が全体/片方だけに及ぶ様子 | `names`: `["赤の名前","青の名前"]`、`phases`: `[{beam,lit,color?,text,at}]`(3つまで。次の phase で置き換わる。beam 当たる範囲・lit 反応するもの: none / all(lit は both) / second=青だけ。color: purple / green) |
 | `timeline` | 年表(3〜6行。上から古い順) | `items`: `[{year,label,hot?,at}]`(year は「2024」「2024秋」など。hot は今日の主役。label は1行17字) |
@@ -36,7 +36,7 @@
 | `sim` | 自作の模型の記録を動かして見せる(原子配列の装填→撮影→判定→並べ替え) | `sim`: `sims/` の記録名、`credit`: 「自作の模型(論文の測定ではない)」、`stages`: `[{show,text,at}]`(5つまで。show: load / image / detect / move / result。move は4秒以上。text は1行11字) |
 | `tweezer3d` | 光ピンセットの立体の図 | `stages`: `[{show,text?,light?,lit?,at}]`(show: beam 焦点 / trap 原子が捕まる / array 焦点を並べる / flood 光を全体に当てる / zone 測る原子(青)を離れた区画へ運んで、そこだけに当てる / hide 残す原子(赤)を別の光で覆ってから、全体に当てる / pair 並んだ2個 / rydberg 左の原子が持ち上がり、影響の届く範囲が広がる / blocked 右の原子は同時には持ち上がれない。lit 反応するもの: none / both / second=青。light: purple / green。array に `"empty": true` で約半分の席を空ける)、`names?`: `["赤の名前","青の名前"]`。動きは段が替わるたびに始めから。beam・trap / array・flood・zone・hide / pair・rydberg・blocked の3組は同じ図に混ぜない |
 | `plot` | 自作の計算のグラフを、線が左から伸びる形で見せる(目盛りつき。原図の代わりにはしない) | `sim`: `sims/` の記録名、`credit`: 「自作の模型(論文の測定ではない)」、`stages`: `[{show,text?,at}]`(5つまで。show は、その段で見せる series の名前の配列。前の段から続く線はそのまま、新しい線だけ伸びる。前の線を残すなら毎回書く) |
-| `layers3d` | 立体に重ねた3つの面(下から 1 橙・2 青緑・3 灰)と、磁場で面を選ぶしくみ | `stages`: `[{show,plane?,text?,at}]`(5つまで。show: stack 面が1つずつ現れる / focus plane にピントを合わせて撮る。光は全部に当たり、ほかの面はぼける / all 光を全体に当て全部が反応 / gradient 高さで磁場が変わり、右のグラフで共鳴の周波数が面ごとにずれる / select 光は全体に当たるが、周波数の合う plane だけ反応 / shelve plane を避難させ、残りの面だけ反応)。plane は focus・select・shelve で必須 |
+| `layers3d` | 立体に重ねた3つの面(下から 1 橙・2 青緑・3 灰)と、磁場で面を選ぶしくみ | `stages`: `[{show,plane?,text?,at}]`(5つまで。show: stack 面が1つずつ現れる / focus plane にピントを合わせて撮る。光は全部に当たり、ほかの面はぼける / all 光を全体に当て全部が反応 / gradient 高さで磁場が変わり、右のグラフで共鳴の周波数が面ごとにずれる / select 光は全体に当たるが、周波数の合う plane だけ反応 / shelve plane を避難させ、残りの面だけ反応)。plane は focus・select・shelve で必須。gradient と select は続けても動きがやり直しにならない。ほかは段ごとに始めから |
 | `cavity` | 向かい合う鏡や輪の中で光が回るしくみ | `stages`: `[{show,text?,at}]`(show: rough ふるえた光が鏡へ向かう / filter 2枚の鏡の間を往復し、整った光だけが抜ける / single 赤い光が結晶を1回だけ通り、紫が少し出る / ring 4枚の鏡の輪で赤い光が回って強まり、紫がたくさん出る)。rough・filter と single・ring は同じ図に混ぜない |
 | `figure` | 論文などの原図そのもの(囲みと日本語の札つき) | `fig`、`credit`、`crop?`、`views?`、`marks?`、`labels?`。書き方は `figures.md`(原図のある材料だけ) |
 | `balance` | 天秤(判断・釣り合い) | `notes`: `[{text,at}]`(最大2) |
@@ -45,7 +45,7 @@ icon: clock team person balance code cycle bug lock money bulb warn server doc s
 
 - 1枚は **8〜20秒(おおむね2〜6行)**。話題が変わったら替える。用語の名前だけを見せる `big` は3〜7秒でよい。1章で90〜110枚(節の扉を含む)が目安。見出しだけで中身が出ない時間は5秒まで。
 - 項目は、台詞でその話が出る瞬間に1つずつ出す。先に答えを見せない。
-- 1項目は、1行20字以内で2行まで(`\n` で改行)。対比やカードの中の `label`(3段までの `flow` も)は1行10字、4段の `flow` は1行7字、`sub` は1行16字くらいが読みやすい。台詞の丸写しではなく、要点の言葉にする。
+- 1項目は、1行20字以内で2行まで(`\n` で改行)。対比やカードの中の `label`(3段までの `flow` も)は1行10字、4段の `flow` は1行5字、`sub` は1行16字くらいが読みやすい。台詞の丸写しではなく、要点の言葉にする。
 - 節の最初は `section` を出し、2〜4秒後(同じ行の後半の言葉か、次の行)に次の図へ替える。
 - 対比で「どちらを取るか」が要点なら、`sub` で示す(≠ だけでは伝わらない)。
 - 話の始まり(挨拶の間)は図を出さず、章の題名を見せておく。最初の図は、章の問いが出るところから。

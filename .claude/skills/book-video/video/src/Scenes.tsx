@@ -196,12 +196,12 @@ export const Layers3D = ({v}: {v: Extract<Visual, {type: 'layers3d'}>}) => {
   const {t, i, cur, dt} = useStage(v.stages, v.until);
   const show = cur?.show ?? v.stages[0].show, n = (cur?.plane ?? 2) - 1, prev = v.stages[i - 1];
   const field = show === 'gradient' || show === 'select', had = prev && (prev.show === 'gradient' || prev.show === 'select');
-  const g = field ? (had ? 1 : ease(dt / 1)) : 0, yaw = 0.5 + 0.12 * Math.sin((t - v.from) * 0.35), pitch = 0.36;
+  const g = field ? (had ? 1 : ease(dt / 1)) : had ? 1 - ease(dt / 0.8) : 0, yaw = 0.5 + 0.12 * Math.sin((t - v.from) * 0.35), pitch = 0.36;
   const pr = ([x, y, z]: P3) => {
     const a = x * Math.cos(yaw) - y * Math.sin(yaw), b = x * Math.sin(yaw) + y * Math.cos(yaw), k = 14 / (14 + b);
-    return {x: 300 + a * 74 * k, y: 200 - b * Math.sin(pitch) * 74 * k - z * 74, k, b};
+    return {x: 300 + a * 74 * k, y: 184 - b * Math.sin(pitch) * 74 * k - z * 74, k, b};
   };
-  const zs = [-1.75, 0, 1.75], light = show === 'all' || show === 'select' || show === 'shelve' || show === 'focus' ? ease((dt - (show === 'shelve' ? 1 : 0)) / 0.8) : 0;
+  const zs = [-1.65, 0, 1.65], light = show === 'all' || show === 'select' || show === 'shelve' || show === 'focus' ? ease((dt - (show === 'shelve' ? 1 : 0)) / 0.8) : 0;
   const col = show === 'focus' ? '#8a5cd0' : show === 'select' ? '#4fb4e6' : '#59b96c';
   const freq = (p: number) => 690 + (p - 1) * 62 * g;
   const lamp = field ? freq(prev?.show === 'select' && prev.plane ? mix(prev.plane - 1, n, ease(dt / 0.8)) : n) : 0;
@@ -209,7 +209,8 @@ export const Layers3D = ({v}: {v: Extract<Visual, {type: 'layers3d'}>}) => {
     <div style={{width: 880, display: 'flex', flexDirection: 'column', alignItems: 'center'}}>
       <svg viewBox="0 0 880 410" width={880} height={410} style={{overflow: 'visible'}}>
         <defs><radialGradient id="glow"><stop offset="0.25" stopColor="#ffc928" stopOpacity="0.95" /><stop offset="1" stopColor="#ffc928" stopOpacity="0" /></radialGradient></defs>
-        {light > 0 ? <rect x={60} y={4} width={480 * light} height={396} rx={18} fill={col} opacity={0.17} /> : null}
+        <g transform={`translate(${130 * (1 - g)} 0)`}>
+        {light > 0 ? <rect x={60} y={4} width={480 * light} height={376} rx={18} fill={col} opacity={0.17} /> : null}
         {zs.map((z, p) => {
           const born = show === 'stack' && i <= 0 ? ease((dt - p * 0.6) / 0.6) : 1, sharp = show !== 'focus' || p === n;
           const lit = light * (show === 'all' ? 1 : show === 'select' ? +(p === n) : show === 'shelve' ? +(p !== n) : show === 'focus' ? (p === n ? 1 : 0.4) : 0);
@@ -222,15 +223,16 @@ export const Layers3D = ({v}: {v: Extract<Visual, {type: 'layers3d'}>}) => {
               <circle cx={q.x} cy={q.y} r={10.5 * q.k} fill={PLANES[p]} stroke="#fff" strokeWidth={2} opacity={1 - 0.45 * cover} />
               {cover > 0 ? <circle cx={q.x} cy={q.y} r={17 * q.k} fill={INK} fillOpacity={0.18} stroke={INK} strokeWidth={3} strokeDasharray="6 5" opacity={cover} /> : null}
             </g>)}
-            <text x={26} y={200 - z * 74 + 10} fontSize={30} fontWeight={700} textAnchor="middle" fill={PLANES[p]}>{`面${p + 1}`}</text>
+            <text x={26} y={184 - z * 74 + 10} fontSize={30} fontWeight={700} textAnchor="middle" fill={PLANES[p]}>{`面${p + 1}`}</text>
           </g>;
         })}
-        {show === 'focus' ? <g><path d={`M548 ${200 - zs[n] * 74} L584 ${200 - zs[n] * 74 - 18} v36Z`} fill={col} /><text x={594} y={200 - zs[n] * 74 + 11} fontSize={30} fontWeight={700} fill={col}>ピント</text></g> : null}
+        {show === 'focus' ? <g><path d={`M548 ${184 - zs[n] * 74} L584 ${184 - zs[n] * 74 - 18} v36Z`} fill={col} /><text x={594} y={184 - zs[n] * 74 + 11} fontSize={30} fontWeight={700} fill={col}>ピント</text></g> : null}
+        </g>
         {g > 0 ? <g opacity={g}>
-          <path d="M590 26 V350 H850" fill="none" stroke={INK} strokeWidth={4} /><text x={720} y={390} fontSize={27} fontWeight={700} textAnchor="middle" fill={INK}>反応する光の周波数</text>
-          <path d={`M${freq(-0.4)} ${200 + 1.4 * 129.5} L${freq(2.4)} ${200 - 1.4 * 129.5}`} stroke="#b9ab97" strokeWidth={5} strokeDasharray="4 9" strokeLinecap="round" />
-          {show === 'select' ? <g opacity={light}><path d={`M${lamp} 34 V348`} stroke={col} strokeWidth={9} opacity={0.75} /><text x={lamp} y={20} fontSize={26} fontWeight={700} textAnchor="middle" fill="#2585b5">当てた光</text></g> : null}
-          {zs.map((z, p) => <circle key={p} cx={freq(p)} cy={200 - z * 74} r={show === 'select' && p === n ? 18 : 13} fill={PLANES[p]} stroke="#fff" strokeWidth={3} />)}
+          <path d="M590 26 V342 H850" fill="none" stroke={INK} strokeWidth={4} /><text x={720} y={380} fontSize={27} fontWeight={700} textAnchor="middle" fill={INK}>反応する光の周波数</text>
+          <path d={`M${freq(-0.25)} ${184 + 1.25 * 122.1} L${freq(2.25)} ${184 - 1.25 * 122.1}`} stroke="#b9ab97" strokeWidth={5} strokeDasharray="4 9" strokeLinecap="round" />
+          {show === 'select' ? <g opacity={light}><path d={`M${lamp} 34 V340`} stroke={col} strokeWidth={9} opacity={0.75} /><text x={lamp} y={20} fontSize={26} fontWeight={700} textAnchor="middle" fill="#2585b5">当てた光</text></g> : null}
+          {zs.map((z, p) => <circle key={p} cx={freq(p)} cy={184 - z * 74} r={show === 'select' && p === n ? 18 : 13} fill={PLANES[p]} stroke="#fff" strokeWidth={3} />)}
         </g> : null}
       </svg>
       <Caption text={cur?.text} />
