@@ -191,3 +191,16 @@ def test_page_units_keeps_guide_apart(tmp_path):
     u = (tmp_path / "out/units.txt").read_text()
     assert "[g-1] (guide) 要点 短い" in u and "[g-1-ai1] (guide-ai)" in u and "¹⁷¹Yb の話。" in u and "[fig1] (figure) 図 1" in u
     assert "English" not in u and "文献" not in u and (tmp_path / "out/figs/grid/fig1.jpg").exists()
+
+
+def test_shift_lines(tmp_path):
+    say = lambda *s: json.dumps({"title": "x", "dialogue": [{"speaker": "Metan", "line": q} for q in s]}, ensure_ascii=False)
+    (tmp_path / "a.json").write_text(say("一", "二", "三"))
+    (tmp_path / "b.json").write_text(say("一", "足した", "二", "三"))
+    (tmp_path / "v.json").write_text(json.dumps([{"type": "big", "from": [1], "textAt": [2, "三"], "text": "x"}]))
+    (tmp_path / "d.json").write_text(json.dumps([{"line": 0, "face": "smile"}, {"line": 1, "face": "point"}, {"line": 2, "face": "normal", "telop": {"text": "え", "at": [2]}}]))
+    r = run("shift_lines.py", *(tmp_path / f"{x}.json" for x in "abvd"))
+    assert r.returncode == 0, r.stderr
+    v, d = json.loads((tmp_path / "v.json").read_text()), json.loads((tmp_path / "d.json").read_text())
+    assert v[0]["from"] == [2] and v[0]["textAt"] == [3, "三"]
+    assert [x["face"] for x in d] == ["smile", "normal", "point", "normal"] and d[3]["telop"]["at"] == [3]

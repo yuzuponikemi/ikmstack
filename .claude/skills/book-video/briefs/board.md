@@ -30,10 +30,11 @@
 | `bar` | 全体に占める割合 | `parts`: `[{label,value,at}]`(value は数。「約」は見出しか label に書く)、`unit?`(既定 %) |
 | `matrix` | 2つの軸の上に例を置く | `xLabel`、`yLabel`、`xEnds?` / `yEnds?`: `["小さい","大きい"]`、`items`: `[{label,x,y,at}]`(x・y は 0〜1、label は1行8字で2行まで) |
 | `array` | 2種類のものが交互に並ぶ格子に、光や操作が全体/片方だけに及ぶ様子 | `names`: `["赤の名前","青の名前"]`、`phases`: `[{beam,lit,color?,text,at}]`(3つまで。次の phase で置き換わる。beam 当たる範囲・lit 反応するもの: none / all(lit は both) / second=青だけ。color: purple / green) |
+| `timeline` | 年表(3〜6行。上から古い順) | `items`: `[{year,label,hot?,at}]`(year は「2024」「2024秋」など。hot は今日の主役。label は1行17字) |
 | `wave` | 信号の揺れの大きさの違い | `rows`: `[{label,sub?,amp,at}]`(3つまで。amp は 0〜1。label は1行7字) |
 | `error` | 測った値と誤差の幅、比べる基準 | `min` `max`(軸)、`value` `err` `unit?`、`valueAt` `errAt`、`ref?`: `{value,label,at}`、`notes?`: `[{text,at}]`(2つまで) |
 | `sim` | 自作の模型の記録を動かして見せる(原子配列の装填→撮影→判定→並べ替え) | `sim`: `sims/` の記録名、`credit`: 「自作の模型(論文の測定ではない)」、`stages`: `[{show,text,at}]`(5つまで。show: load / image / detect / move / result。move は4秒以上。text は1行11字) |
-| `tweezer3d` | 光ピンセットの立体の図 | `stages`: `[{show,text?,light?,lit?,at}]`(show: beam 焦点 / trap 原子が捕まる / array 焦点を並べる / flood 光を全体に当てる / zone 測る原子(青)を離れた区画へ運んで、そこだけに当てる / pair 並んだ2個 / rydberg 左の原子が持ち上がり、影響の届く範囲が広がる / blocked 右の原子は同時には持ち上がれない。lit 反応するもの: none / both / second=青。light: purple / green)、`names?`: `["赤の名前","青の名前"]`。beam・trap / array・flood・zone / pair・rydberg・blocked の3組は同じ図に混ぜない |
+| `tweezer3d` | 光ピンセットの立体の図 | `stages`: `[{show,text?,light?,lit?,at}]`(show: beam 焦点 / trap 原子が捕まる / array 焦点を並べる / flood 光を全体に当てる / zone 測る原子(青)を離れた区画へ運んで、そこだけに当てる / hide 残す原子(赤)を別の光で覆ってから、全体に当てる / pair 並んだ2個 / rydberg 左の原子が持ち上がり、影響の届く範囲が広がる / blocked 右の原子は同時には持ち上がれない。lit 反応するもの: none / both / second=青。light: purple / green。array に `"empty": true` で約半分の席を空ける)、`names?`: `["赤の名前","青の名前"]`。動きは段が替わるたびに始めから。beam・trap / array・flood・zone・hide / pair・rydberg・blocked の3組は同じ図に混ぜない |
 | `figure` | 論文などの原図そのもの(囲みと日本語の札つき) | `fig`、`credit`、`crop?`、`views?`、`marks?`、`labels?`。書き方は `figures.md`(原図のある材料だけ) |
 | `balance` | 天秤(判断・釣り合い) | `notes`: `[{text,at}]`(最大2) |
 

@@ -31,11 +31,14 @@ export const Sim = ({v}: {v: Extract<Visual, {type: 'sim'}>}) => {
   const occ = new Set<number>();
   [...d.load].forEach((q, k) => { if (q === '1') occ.add(k); });
   const flying: {x: number; y: number}[] = [];
+  // まとめて運ぶ1回分(t0 が同じ)は、先に元の席を全部空けてから、行き先を埋める
+  for (const t0 of [...new Set(d.moves.map((m) => m.t0))]) {
+    const sweep = d.moves.filter((m) => m.t0 === t0 && clock >= m.tr0);
+    sweep.forEach((m) => occ.delete(m.src[0] * n + m.src[1]));
+    sweep.forEach((m) => { if (clock >= m.tr1 && m.carried && !m.lost) occ.add(m.dst[0] * n + m.dst[1]); });
+  }
   for (const m of d.moves) {
-    if (clock < m.tr0) continue;
-    const a = m.src[0] * n + m.src[1], b = m.dst[0] * n + m.dst[1];
-    occ.delete(a);
-    if (clock >= m.tr1) { if (m.carried && !m.lost) occ.add(b); continue; }
+    if (clock < m.tr0 || clock >= m.tr1 || !m.carried) continue;
     const p = clamp((clock - m.tr0) / (m.tr1 - m.tr0)) * (m.path.length - 1), k = Math.min(m.path.length - 2, Math.floor(p)), f = p - k;
     flying.push({x: (mix(m.path[k][0], m.path[k + 1][0], f) / d.pitch + 0.5) * S, y: (mix(m.path[k][1], m.path[k + 1][1], f) / d.pitch + 0.5) * S});
   }
@@ -75,11 +78,11 @@ export const Sim = ({v}: {v: Extract<Visual, {type: 'sim'}>}) => {
 };
 
 type P3 = [number, number, number];
-/** 立体の図。pair 2個の原子 / rydberg 片方が大きく膨らむ / blocked もう片方が膨らめない / beam 光の焦点 / trap 原子が捕まる / array 焦点を並べる / flood 光が全体に当たる / zone 測る原子を離れた所へ運ぶ。 */
+/** 立体の図。pair 2個の原子 / rydberg 片方が大きく膨らむ / blocked もう片方が膨らめない / beam 光の焦点 / trap 原子が捕まる / array 焦点を並べる / flood 光が全体に当たる / zone 測る原子を離れた所へ運ぶ / hide 残す原子を別の光で覆ってから当てる。 */
 export const Tweezer3D = ({v}: {v: Extract<Visual, {type: 'tweezer3d'}>}) => {
   const {t, i, cur, dt} = useStage(v.stages, v.until);
   const show = cur?.show ?? v.stages[0].show, two = show === 'pair' || show === 'rydberg' || show === 'blocked', single = show === 'beam' || show === 'trap' || two;
-  const yaw = 0.5 + 0.22 * Math.sin((t - v.from) * 0.35), pitch = single ? 0.3 : 0.62, zoom = single ? 78 : 78;
+  const yaw = (two ? 0.25 : 0.5) + (two ? 0.12 : 0.22) * Math.sin((t - v.from) * 0.35), pitch = single ? 0.3 : 0.62, zoom = single ? 78 : 78;
   const pr = ([x, y, z]: P3) => {
     const X = x * Math.cos(yaw) - y * Math.sin(yaw), Y = x * Math.sin(yaw) + y * Math.cos(yaw), k = 14 / (14 + Y * Math.cos(pitch) - z * Math.sin(pitch));
     return {x: 440 + X * zoom * k, y: 200 + (Y * Math.sin(pitch) * -1 - z * Math.cos(pitch)) * zoom * k, k, depth: Y};
@@ -100,14 +103,15 @@ export const Tweezer3D = ({v}: {v: Extract<Visual, {type: 'tweezer3d'}>}) => {
     <radialGradient id="blue" cx="35%" cy="30%"><stop offset="0" stopColor="#b5dcff" /><stop offset="0.55" stopColor={BLUE} /><stop offset="1" stopColor="#173f61" /></radialGradient>
     <radialGradient id="lit"><stop offset="0.3" stopColor="#ffc928" stopOpacity="0.95" /><stop offset="1" stopColor="#ffc928" stopOpacity="0" /></radialGradient>
   </defs>;
+  const veiled = show === 'hide' && v.stages[i - 1]?.show === 'hide'; // 前の段で、もう覆ってある
   let body;
   if (two) {
     // 左の原子を持ち上げると、影響の届く範囲(球)が広がり、右の原子は同時には持ち上がれない
-    const g = show === 'pair' ? 0 : show === 'rydberg' ? ease(dt / 1.2) : 1, A: P3 = [-1.5, 0, 0], B: P3 = [1.5, 0, 0], a = pr(A), b = pr(B);
+    const g = show === 'pair' ? 0 : show === 'rydberg' ? ease(dt / 1.2) : 1, A: P3 = [-0.95, 0, 0], B: P3 = [0.95, 0, 0], a = pr(A), b = pr(B);
     const hit = show === 'blocked' ? ease(dt / 0.6) : 0, sway = show === 'blocked' ? Math.exp(-dt * 1.2) * Math.sin(dt * 16) * 10 : 0;
     body = <g>
-      <circle cx={a.x} cy={a.y} r={mix(20, 262, g)} fill={ORANGE} opacity={0.16 * g} /><circle cx={a.x} cy={a.y} r={mix(20, 262, g)} fill="none" stroke={ORANGE} strokeWidth={4} strokeDasharray="10 10" opacity={g} />
-      {[A, B].map((p, k) => <g key={k}>{beam(p[0], p[1], 0.1, 0.2, 1.7, 44, 0.07, `t${k}`)}</g>)}
+      <circle cx={a.x} cy={a.y} r={mix(20, 178, g)} fill={ORANGE} opacity={0.16 * g} /><circle cx={a.x} cy={a.y} r={mix(20, 178, g)} fill="none" stroke={ORANGE} strokeWidth={4} strokeDasharray="10 10" opacity={g} />
+      {[A, B].map((p, k) => <g key={k}>{beam(p[0], p[1], 0.09, 0.2, 1.5, 44, 0.09, `t${k}`)}</g>)}
       <circle cx={a.x} cy={a.y} r={mix(16, 62, g)} fill="url(#lit)" opacity={g} />
       {atom(A, 0.2, 'blue', 0, 'A')}<g transform={`translate(${sway} 0)`}>{atom(B, 0.2, 'blue', 0, 'B')}</g>
       {hit > 0 ? <g opacity={hit} stroke={RED} strokeWidth={11} strokeLinecap="round"><path d={`M${b.x + 34} ${b.y - 66} l34 34 m0 -34 l-34 34`} /></g> : null}
@@ -123,7 +127,7 @@ export const Tweezer3D = ({v}: {v: Extract<Visual, {type: 'tweezer3d'}>}) => {
       {on === 1 ? <g><path d={`M${440 + 30} 200 H${440 + 150}`} stroke={INK} strokeWidth={4} strokeDasharray="4 9" strokeLinecap="round" /><text x={600} y={211} fontSize={32} fontWeight={700} fill={INK}>焦点</text></g> : null}
     </g>;
   } else {
-    const zone = show === 'zone' ? ease((dt - 0.3) / 1.6) : 0, flood = show === 'flood' ? ease(dt / 0.9) : show === 'zone' ? ease((dt - 2) / 0.6) : 0;
+    const zone = show === 'zone' ? ease((dt - 0.3) / 1.6) : 0, flood = show === 'flood' ? ease(dt / 0.9) : show === 'hide' && cur?.lit !== 'none' ? ease((dt - (veiled ? 0 : 1.4)) / 0.9) : show === 'zone' ? ease((dt - 2) / 0.6) : 0;
     const nx = 6, ny = 4, sites = Array.from({length: nx * ny}, (_, q) => ({q, x: (q % nx) - (nx - 1) / 2, y: Math.floor(q / nx) - (ny - 1) / 2, second: (q % nx + Math.floor(q / nx)) % 2 === 1}));
     const light = cur?.light === 'green' ? '#59b96c' : '#8a5cd0';
     // zone では、測る原子(青)だけを右の区画へ運ぶ
@@ -138,9 +142,9 @@ export const Tweezer3D = ({v}: {v: Extract<Visual, {type: 'tweezer3d'}>}) => {
       {show === 'zone' ? <g>{([[-4.4, 1.5], [2.0, 5.1]] as const).map(([a, b], q) => <polygon key={q} points={sheet(a, b)} fill={q ? BLUE : RED} opacity={0.08 * zone} stroke={q ? BLUE : RED} strokeWidth={4} strokeDasharray="10 8" />)}</g> : null}
       {flood > 0 ? <polygon points={show === 'zone' ? sheet(2.0, 5.1) : sheet(-3.4, mix(-3.4, 3.4, flood))} fill={light} opacity={show === 'zone' ? 0.4 * flood : 0.36} /> : null}
       {sites.map((s) => ({s, p: pos(s)})).sort((a, b) => pr(b.p).depth - pr(a.p).depth).map(({s, p}) => {
-        const born = show === 'array' ? ease((dt - (s.q % nx) * 0.12 - Math.floor(s.q / nx) * 0.08) / 0.5) : 1;
+        const born = show === 'array' && i <= 0 ? ease((dt - (s.q % nx) * 0.12 - Math.floor(s.q / nx) * 0.08) / 0.5) : 1;
         const glow = lit === 'both' || (lit === 'second' && s.second) ? clamp((flood - (show === 'zone' ? 0 : (s.x + 3.4) / 6.8)) * 6) : 0;
-        return <g key={s.q} opacity={born}>{beam(p[0], p[1], 0.07, 0.13, 0.95, 15, 0.12, `b${s.q}`)}{atom(p, 0.15, s.second && v.names ? 'blue' : v.names ? 'red' : 'blue', glow, `a${s.q}`)}</g>;
+        return <g key={s.q} opacity={born}>{beam(p[0], p[1], 0.07, 0.13, 0.95, 15, 0.12, `b${s.q}`)}{show === 'hide' && !s.second ? <g opacity={veiled ? 1 : ease((dt - 0.1) / 0.7)}><circle cx={pr(p).x} cy={pr(p).y} r={27} fill={INK} opacity={0.32} /><circle cx={pr(p).x} cy={pr(p).y} r={27} fill="none" stroke={ORANGE} strokeWidth={5} /></g> : null}{cur?.empty && random(`e${s.q}`) < 0.5 ? null : atom(p, 0.15, s.second && v.names ? 'blue' : v.names ? 'red' : 'blue', glow, `a${s.q}`)}</g>;
       })}
     </g>;
   }

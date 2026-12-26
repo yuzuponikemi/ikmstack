@@ -25,7 +25,7 @@ FACES = {"Zundamon": {"normal", "smile", "think", "surprise", "smug", "troubled"
 KEYS = {"section": {}, "compare": {"left", "right", "op"}, "cards": {"items"}, "checks": {"rows"}, "flow": {"steps"}, "big": {"text"},
         "graph": {"xLabel", "yLabel", "series"}, "range": {"left", "right"}, "balance": {"notes"},
         "shape": {"shape", "layers"}, "bar": {"parts"}, "matrix": {"xLabel", "yLabel", "items"}, "integral": {"fill", "phases"}, "figure": {"fig", "credit"},
-        "array": {"names", "phases"}, "wave": {"rows"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
+        "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
 LIMIT = {"rows": 4, "items": 6, "steps": 4, "series": 3, "notes": 3, "layers": 4, "parts": 4, "phases": 3, "marks": 5, "views": 4, "stages": 5, "labels": 10}
 bad = []
 

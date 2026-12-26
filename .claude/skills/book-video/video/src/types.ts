@@ -40,6 +40,7 @@ export type Visual = Base & (
   | {type: 'wave'; rows: {label: string; sub?: string; amp: number; at: number}[]}
   | {type: 'error'; min: number; max: number; value: number; err: number; unit?: string; valueAt: number; errAt: number; ref?: {value: number; label: string; at: number}; notes?: {text: string; at: number}[]}
   | {type: 'sim'; sim: string; credit: string; until: number; data: SimData; stages: {show: 'load' | 'image' | 'detect' | 'move' | 'result'; text: string; at: number}[]}
-  | {type: 'tweezer3d'; until: number; names?: [string, string]; stages: {show: 'beam' | 'trap' | 'array' | 'flood' | 'zone' | 'pair' | 'rydberg' | 'blocked'; text?: string; light?: 'purple' | 'green'; lit?: 'none' | 'both' | 'second'; at: number}[]}
+  | {type: 'tweezer3d'; until: number; names?: [string, string]; stages: {show: 'beam' | 'trap' | 'array' | 'flood' | 'zone' | 'hide' | 'pair' | 'rydberg' | 'blocked'; text?: string; light?: 'purple' | 'green'; lit?: 'none' | 'both' | 'second'; empty?: boolean; at: number}[]}
+  | {type: 'timeline'; items: {year: string; label: string; hot?: boolean; at: number}[]}
   | {type: 'balance'; notes: {text: string; at: number}[]}
 );

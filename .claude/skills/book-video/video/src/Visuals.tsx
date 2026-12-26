@@ -335,6 +335,21 @@ const Body = ({v}: {v: Visual}) => {
         </svg>
       );
     }
+    case 'timeline': {
+      const n = v.items.length, H = Math.min(128, Math.floor(480 / n)), shown = v.items.filter((x) => x.at <= t).length;
+      return (
+        <div style={{position: 'relative', width: 870, height: n * H}}>
+          <div style={{position: 'absolute', left: 203, top: H / 2, width: 8, height: Math.max(0, shown - 1) * H, background: '#cbbda9', borderRadius: 4}} />
+          {v.items.map((x, i) => (
+            <Pop key={i} at={x.at} style={{position: 'absolute', top: i * H, height: H, width: 870, display: 'flex', alignItems: 'center'}}>
+              <div style={{width: 180, textAlign: 'right'}}><Text size={fitText(x.year, 176, 40)} color={x.hot ? ORANGE : BLUE}>{x.year}</Text></div>
+              <div style={{width: 30, height: 30, borderRadius: 15, margin: '0 22px 0 12px', background: x.hot ? ORANGE : BLUE, border: '5px solid #fffdf6', boxSizing: 'border-box', flexShrink: 0}} />
+              <div style={{flex: 1, background: x.hot ? '#fbe3cc' : SOFT, borderRadius: 16, padding: '7px 22px'}}><Text size={fitText(x.label, 575, 34)}>{x.label}</Text></div>
+            </Pop>
+          ))}
+        </div>
+      );
+    }
     case 'array': {
       // 2種類が市松に並ぶ格子。beam は光の当たる範囲、lit はその光に反応する(光る)もの
       const ph = v.phases.filter((p) => p.at <= t).at(-1), k = ph ? Math.min(1, (t - ph.at) / 0.5) : 0;
