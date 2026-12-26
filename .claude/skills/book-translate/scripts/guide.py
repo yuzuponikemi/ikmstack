@@ -54,6 +54,7 @@ s.addEventListener('change',()=>{const p=here_pos();set(s.checked);marks();
   const el=blks()[p.i];if(el)scrollBy(0,el.getBoundingClientRect().top-p.off);       // keep the paragraph being read in place
   try{localStorage.setItem('showGuide',s.checked?'1':'0')}catch(e){}})})();
 """
+BACK = re.compile(r"(?i)(?:[IVX]+\.\s*)?(?:references|acknowledge?ments?|author contributions|conflict of interest|data (?:and code )?availability)")
 OUT = '<span class="g-out">AI補足</span>'
 
 SUP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
@@ -68,13 +69,30 @@ class Guide:
         self.d = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else None
         if not self.d: return
         self.kind = {u["id"].split("-", 1)[1]: u["kind"] for u in src}
-        used = set(self.d["notes"]) | set(self.d["figs"]) | {i for m in self.d["map"] for i in m[2]} | {p[0] for p in self.d["path"]}
-        bad = sorted(used - self.kind.keys()) + [i for i in self.d["figs"] if self.kind.get(i) != "caption"]
-        if bad: raise SystemExit(f"{path}: no such unit / not a caption: {bad}")
-        order = [k for k in self.kind if self.kind[k] == "caption" and k in self.d["figs"]]
-        self.figno = {k: i + 1 for i, k in enumerate(order)}
-        missing = [k for k, v in self.kind.items() if v == "para" and k not in self.d["notes"]]
-        print(f"guide: {len(self.d['notes'])} notes, {len(order)} figures; {len(missing)} paragraphs without a note")
+        errs = self.problems(src)
+        if errs: raise SystemExit(f"{path}:\n  " + "\n  ".join(errs))
+        print(f"guide: {len(self.d['notes'])} notes, {sum(len(n.get('sup', [])) for n in self.d['notes'].values())} supplements, {len(self.d['figs'])} figures")
+
+    def problems(self, src):
+        d, errs, skip, paras, self.figno = self.d, [], False, [], {}
+        for u in src:
+            k = u["id"].split("-", 1)[1]
+            if u["kind"] == "heading": skip = bool(BACK.match(u["text"]))
+            elif u["kind"] == "para" and not skip and len(u["text"].split()) >= 12: paras.append(k)   # shorter ones only join equations
+            elif u["kind"] == "caption" and any(c["t"] == "figure" for c in u.get("ctx") or []):
+                m = re.search(r"(?i)fig(?:ure|\.)?\s*([A-Z]?\d+)", u["text"][:20])
+                self.figno[k] = m.group(1) if m else str(len(self.figno) + 1)
+        errs += [f"paragraph without a note: {k}" for k in paras if k not in d["notes"]]
+        errs += [f"figure without a guide: {k}" for k in self.figno if k not in d["figs"]]
+        errs += [f"not a figure caption: {k}" for k in d["figs"] if k not in self.figno]
+        errs += [f"not a paragraph: {k}" for k in d["notes"] if self.kind.get(k) != "para"]
+        links = {i for m in d["map"] for i in m[2]} | {p[0] for p in d["path"]}
+        errs += [f"map/path points to nothing: {k}" for k in sorted(links) if k not in d["notes"] and k not in d["figs"]]
+        for k, n in d["notes"].items():
+            if not (n.get("tag") and n.get("one") and n.get("pt")): errs.append(f"{k}: tag/one/pt missing")
+            elif len(n["one"]) > 45 or len(n["pt"]) > 190: errs.append(f"{k}: too long (one {len(n['one'])}, pt {len(n['pt'])})")
+        errs += [f"TeX/Markdown would show as is: {m}" for m in re.findall(r".{0,12}(?:[`$]|\*\*|\\\\).{0,12}", json.dumps(d, ensure_ascii=False))]
+        return errs
 
     def __bool__(self): return bool(self.d)
 
@@ -102,3 +120,8 @@ class Guide:
                 f'<div class="g-path"><div class="g-h">短く読むなら、この順で</div><ol>{path}</ol></div>'
                 f'<details><summary>先に知っておくと楽な言葉{OUT}</summary><dl>{prim}</dl></details>'
                 f'<div class="g-src">要点と図の説明は、論文の本文と図をもとにまとめたもの。{OUT} の付いた説明は、論文にない一般知識や読み方の注意で、誤りがあるかもしれない。</div></section>')
+
+
+if __name__ == "__main__":   # check one paper's guide: guide.py data/<ch>.src.jsonl
+    import sys
+    Guide(re.sub(r"\.src\.jsonl$", ".guide.json", sys.argv[1]), [json.loads(l) for l in open(sys.argv[1], encoding="utf-8")])
