@@ -14,7 +14,7 @@ const F = (w, s) => `${w} ${s}px "Hiragino Maru Gothic ProN","Hiragino Sans",san
 export function overlay(c, W, t, s, st) {
   c.clearRect(0, 0, W, 1080); const boxes = [];
   const g = c.createLinearGradient(0, 0, 0, 190); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, W, 190);
-  c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = F(700, 50); c.fillText(typeof s.title == 'function' ? s.title(t) : s.title, 60, 84); c.font = F(400, 27); c.fillStyle = '#d5dcdf'; c.fillText(s.note(t), 62, 128);
+  c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = F(700, 50); c.fillText(typeof s.title == 'function' ? s.title(t) : s.title, 60, 84); c.font = F(400, 27); const nw = c.measureText(s.note(t)).width; if (nw > 1800) c.font = F(400, Math.floor(27 * 1800 / nw)); c.fillStyle = '#d5dcdf'; c.fillText(s.note(t), 62, 128);   // 長い注記は、画面に収まる大きさにする
   for (const [tx, sub, p, t0, t1, off] of s.labels) { const al = win(t, t0, t1, .3); if (al < .01) continue; const q = st.project(...(typeof p == 'function' ? p(t) : p)); c.globalAlpha = al; c.font = F(700, 42); const w1 = c.measureText(tx).width; c.font = F(400, 30); const w = Math.max(w1, sub ? c.measureText(sub).width : 0) + 44, h = sub ? 118 : 76;
     const x = q.x + off[0], y = q.y + off[1]; let bx = clamp(off[0] >= 0 ? x : x - w, 20, W - w - 20); const by = clamp(off[1] < 0 ? y - h : y, 150, 800 - h);
     for (const [, kx, ky, kw] of KEEP) if (by + h > ky && bx < kx + kw && bx + w > kx) bx = kx ? kx - w - 8 : kw + 8;   // 2人をよける
