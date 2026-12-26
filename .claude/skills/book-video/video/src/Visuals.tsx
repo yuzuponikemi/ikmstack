@@ -1,7 +1,7 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
 import {Img, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
-import {Sim, Tweezer3D} from './Scenes';
+import {Cavity, Layers3D, Plot, Sim, Tweezer3D} from './Scenes';
 import type {Box, IconName, Visual} from './types';
 
 const INK = '#3a2c22', ORANGE = '#e8833a', BLUE = '#3b7fb8', GREEN = '#4a9a3f', RED = '#cf4436', SOFT = '#f6ecdc';
@@ -144,6 +144,9 @@ const Body = ({v}: {v: Visual}) => {
     case 'section': return null;
     case 'figure': return <Figure v={v} />;
     case 'sim': return <Sim v={v} />;
+    case 'plot': return <Plot v={v} />;
+    case 'layers3d': return <Layers3D v={v} />;
+    case 'cavity': return <Cavity v={v} />;
     case 'tweezer3d': return <Tweezer3D v={v} />;
     case 'compare': {
       // 補足が2行のときは絵と字を少し小さくして、カードの上下に余白を残す
@@ -279,12 +282,12 @@ const Body = ({v}: {v: Visual}) => {
             {v.parts.map((x, i) => {
               const k = Math.min(1, pop(x.at));
               return <div key={i} style={{width: `${(x.value / total) * 100}%`, background: [BLUE, ORANGE, RED, GREEN][i % 4], opacity: k, ...row}}>
-                {x.value / total >= 0.12 ? <Text size={x.value / total > 0.3 ? 60 : 38} color="#fff">{`${x.value}${v.unit ?? '%'}`}</Text> : null}</div>;
+                {x.value / total >= 0.12 ? <Text size={x.value / total > 0.3 ? 60 : 38} color="#fff">{/約|およそ/.test(x.label) ? `約${x.value}${v.unit ?? '%'}` : `${x.value}${v.unit ?? '%'}`}</Text> : null}</div>;
             })}
           </div>
           <div style={{display: 'flex', flexDirection: 'column', gap: 12, marginTop: 26}}>
             {v.parts.map((x, i) => <Pop key={i} at={x.at} style={{display: 'flex', alignItems: 'center', gap: 18}}>
-              <div style={{width: 34, height: 34, borderRadius: 8, background: [BLUE, ORANGE, RED, GREEN][i % 4]}} /><Text size={fitText(`${x.label} ${x.value}%`, 780, 38)}>{`${x.label}  ${x.value}${v.unit ?? '%'}`}</Text></Pop>)}
+              <div style={{width: 34, height: 34, borderRadius: 8, background: [BLUE, ORANGE, RED, GREEN][i % 4]}} /><Text size={fitText(`${x.label} ${x.value}%`, 780, 38)}>{/\d/.test(x.label) ? x.label : `${x.label}  ${x.value}${v.unit ?? '%'}`}</Text></Pop>)}
           </div>
         </div>
       );

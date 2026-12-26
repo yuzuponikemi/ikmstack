@@ -20,6 +20,9 @@ type Side = {icon: IconName; label: string; sub?: string; at?: number};
 /** 原子配列の模型の記録(prepare.py が章の sims/<名前>.json から要る所だけ入れる)。 */
 export type SimData = {n: number; m: number; offset: number; pitch: number; load: string; frame: {w: number; h: number; px: number[]};
   moves: {src: [number, number]; dst: [number, number]; path: [number, number][]; t0: number; t1: number; tr0: number; tr1: number; carried: boolean; lost: boolean}[]};
+/** 計算したグラフ(章の sims/<名前>.json)。series の線は、段に名前が出たときに左から描かれる。lines が複数なら細い線の束。 */
+export type PlotData = {xLabel: string; yLabel: string; x: [number, number]; y: [number, number]; xTicks: number[]; yTicks: number[];
+  series: Record<string, {label: string; color: string; lines: [number, number][][]; dash?: boolean; fill?: boolean}>};
 /** 板書の図。at などは動画の先頭からの秒(prepare.py が台詞の言葉から求める)。 */
 export type Visual = Base & (
   | {type: 'section'}
@@ -41,6 +44,9 @@ export type Visual = Base & (
   | {type: 'error'; min: number; max: number; value: number; err: number; unit?: string; valueAt: number; errAt: number; ref?: {value: number; label: string; at: number}; notes?: {text: string; at: number}[]}
   | {type: 'sim'; sim: string; credit: string; until: number; data: SimData; stages: {show: 'load' | 'image' | 'detect' | 'move' | 'result'; text: string; at: number}[]}
   | {type: 'tweezer3d'; until: number; names?: [string, string]; stages: {show: 'beam' | 'trap' | 'array' | 'flood' | 'zone' | 'hide' | 'pair' | 'rydberg' | 'blocked'; text?: string; light?: 'purple' | 'green'; lit?: 'none' | 'both' | 'second'; empty?: boolean; at: number}[]}
+  | {type: 'plot'; sim: string; credit: string; until: number; data: PlotData; stages: {show: string[]; text?: string; at: number}[]}
+  | {type: 'layers3d'; until: number; stages: {show: 'stack' | 'focus' | 'all' | 'gradient' | 'select' | 'shelve'; plane?: 1 | 2 | 3; text?: string; at: number}[]}
+  | {type: 'cavity'; until: number; stages: {show: 'rough' | 'filter' | 'single' | 'ring'; text?: string; at: number}[]}
   | {type: 'timeline'; items: {year: string; label: string; hot?: boolean; at: number}[]}
   | {type: 'balance'; notes: {text: string; at: number}[]}
 );

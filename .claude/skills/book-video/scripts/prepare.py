@@ -87,8 +87,10 @@ for v in visuals:
         v["w"], v["h"] = struct.unpack(">II", src.read_bytes()[16:24])
 # 動きのある図は、いつまで出ているかを知る必要がある
 for v, nxt in zip(visuals, [*visuals[1:], None]):
-    if v["type"] in ("sim", "tweezer3d"):
+    if v["type"] in ("sim", "tweezer3d", "plot", "layers3d", "cavity"):
         v["until"] = nxt["from"] if nxt else lines[-1]["end"]
+    if v["type"] == "plot":
+        v["data"] = json.loads((Path(a.visuals).parent / "sims" / f"{v['sim']}.json").read_text())
     if v["type"] == "sim":
         r = json.loads((Path(a.visuals).parent / "sims" / f"{v['sim']}.json").read_text())
         ev = lambda k: [e for e in r["events"] if e["kind"] == k]
