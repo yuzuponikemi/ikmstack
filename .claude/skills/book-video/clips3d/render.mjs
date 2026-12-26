@@ -1,0 +1,22 @@
+// 台詞に合わせた3Dの場面を書き出す(声と字幕は入れない)。時刻は book-video の props(prepare.py の出力)から読む。
+// node render.mjs <props.json> shots <出力フォルダ> [場面]   0.8秒ごとの静止画と一覧
+// node render.mjs <props.json> video <出力フォルダ> [場面]   <場面>.mp4(30fps。次の場面へ溶かすため、終わりに0.5秒の余り)
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url'; import {spawn, execFileSync} from 'node:child_process'; import {chromium} from 'playwright-core';
+const dir = path.dirname(fileURLToPath(import.meta.url)), [, , propsFile, mode, out, only] = process.argv, TAIL = .5, FPS = 30; let sink;
+const V = JSON.parse(fs.readFileSync(propsFile)).visuals.filter(v => v.type == 'clip3d' && (!only || v.clip == only)); fs.mkdirSync(out, {recursive: true}); if (!V.length) throw Error('clip3d が無い: ' + (only || propsFile));
+const sv = http.createServer((q, r) => { if (q.method == 'POST') { const b = []; q.on('data', d => b.push(d)); q.on('end', async () => { await sink(Buffer.concat(b)); r.end('ok'); }); return; }
+  const f = path.join(dir, path.normalize(q.url.split('?')[0])); if (!f.startsWith(dir) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); } r.writeHead(200, {'content-type': {html: 'text/html', js: 'text/javascript'}[f.split('.').pop()] + ';charset=utf-8'}); fs.createReadStream(f).pipe(r); }).listen(0, '127.0.0.1'); await new Promise(r => sv.on('listening', r));
+const b = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']}), p = await b.newPage({viewport: {width: 1920, height: 1080}}); let err = 0, bad = 0;
+p.on('console', m => ['error', 'warning'].includes(m.type()) && !m.location().url.endsWith('favicon.ico') && console.log('[page]', m.text().slice(0, 500))); p.on('pageerror', e => { err++; console.log('[err]', e.stack); });
+await p.goto(`http://127.0.0.1:${sv.address().port}/render.html`); await p.waitForFunction('window.ready', null, {timeout: 60000}); console.log(await p.evaluate('gpu')); const KEEP = await p.evaluate('KEEP');
+for (const v of V) {
+  const f0 = Math.round(v.from * FPS), n = Math.ceil((v.until - v.from + TAIL) * FPS), t0 = Date.now(); await p.evaluate(v => use(v), v);
+  if (mode == 'shots') { const d = `${out}/${v.clip}`; fs.rmSync(d, {recursive: true, force: true}); fs.mkdirSync(d, {recursive: true}); let k = 0;
+    for (let i = 12; i < n - 15; i += 36) { sink = async x => fs.writeFileSync(`${d}/${String(k).padStart(3, '0')}.jpg`, x); const B = await p.evaluate(t => shot(t, .9), (f0 + i) / FPS); k++;
+      for (const x of B) { const at = `${v.clip} ${((f0 + i) / FPS).toFixed(1)}秒: 札「${x.tx}」`; if (x.px < 0 || x.px > 1920 || x.py < 0 || x.py > 810) { bad++; console.log(at + 'の指す所が見えない'); }
+        for (const [n, kx, ky, kw, kh] of KEEP) if ((x.x < kx + kw && x.x + x.w > kx && x.y + x.h > ky) || (x.px > kx && x.px < kx + kw && x.py > ky)) { bad++; console.log(at + 'が' + n + 'と重なる'); } } for (const [i1, x] of B.entries()) for (const y of B.slice(i1 + 1)) if (x.x < y.x + y.w && y.x < x.x + x.w && x.y < y.y + y.h && y.y < x.y + x.h) bad++, console.log(`${v.clip}: 札が重なる ${x.tx} × ${y.tx}`); }
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${d}/%03d.jpg`, '-vf', `scale=640:-1,tile=4x${Math.ceil(k / 4)}:padding=6`, '-frames:v', '1', `${out}/${v.clip}.jpg`]); console.log(v.clip, k, '枚');
+  } else { const f = `${out}/${v.clip}.mp4`, x = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', FPS, '-i', '-', '-vf', 'scale=in_range=full:out_range=tv:out_color_matrix=bt709', '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-g', '15', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', f], {stdio: ['pipe', 'inherit', 'inherit']}), done = new Promise(r => x.on('close', c => { if (c) err++; r(); }));
+    sink = d => new Promise(r => x.stdin.write(d) ? r() : x.stdin.once('drain', r)); for (let i = 0; i < n; i++) await p.evaluate(t => shot(t, .96), (f0 + i) / FPS).then(() => 0); x.stdin.end(); await done; if (!err) fs.writeFileSync(`${out}/${v.clip}.json`, JSON.stringify({from: v.from, until: v.until, cues: v.cues})); console.log(v.clip, n, 'コマ', ((Date.now() - t0) / 1000).toFixed(0) + '秒'); }
+}
+await b.close(); sv.close(); if (mode == 'shots') console.log(bad ? `札の指摘 ${bad}件` : '札は問題なし'); process.exitCode = err || bad ? 1 : 0;

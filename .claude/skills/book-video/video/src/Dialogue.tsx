@@ -1,4 +1,4 @@
-import {AbsoluteFill, Audio, interpolate, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Audio, interpolate, OffthreadVideo, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Character, COLORS} from './Character';
 import {VisualView} from './Visuals';
 import type {Props, Visual} from './types';
@@ -60,6 +60,18 @@ const Telop = ({text, at, right}: {text: string; at: number; right: boolean}) =>
   );
 };
 
+const FADE = 0.35; // 板書と3Dの切り替わり(秒)
+/** 全画面の3Dの映像。板書の上に重ね、出入りで溶かす。 */
+const Clip = ({v}: {v: Extract<Visual, {type: 'clip3d'}>}) => {
+  const {fps} = useVideoConfig();
+  const t = useCurrentFrame() / fps, f0 = Math.round(v.from * fps);
+  return (
+    <AbsoluteFill style={{opacity: interpolate(t, [v.from, v.from + FADE, v.until, v.until + FADE], [0, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})}}>
+      <Sequence from={f0} durationInFrames={Math.ceil((v.until - v.from + FADE) * fps)}><OffthreadVideo muted src={staticFile(v.src)} /></Sequence>
+    </AbsoluteFill>
+  );
+};
+
 export const Dialogue = (p: Props) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
@@ -69,10 +81,16 @@ export const Dialogue = (p: Props) => {
   for (const l of p.lines) { if (l.start > t) break; line = l; }
   let now = -1;
   p.sections.forEach((s, i) => { if (s.start <= t) now = i; });
-  const visual = p.visuals.filter((v) => v.from <= t).at(-1);
+  const cur = p.visuals.filter((v) => v.from <= t).at(-1);
+  // 3Dの間、下の板書は直前の図のままにする
+  const visual = p.visuals.filter((v) => v.from <= t && v.type !== 'clip3d').at(-1);
+  const clip = p.visuals.filter((v) => v.type === 'clip3d').find((v) => t >= v.from && t < v.until + FADE);
+  // 3Dの間は2人を隅に小さくする(0 = ふつう、1 = 小さい)
+  const small = clip ? interpolate(t, [clip.from, clip.from + FADE, clip.until, clip.until + FADE], [0, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'}) : 0;
+  const corner = (side: 'left' | 'right') => ({transform: `scale(${1 - 0.36 * small})`, transformOrigin: `${side} bottom`});
   if (!line) return null;
   const c = COLORS[line.speaker];
-  const zoom = line.zoom ? interpolate(t - line.start, [0, 0.18], [1, 1.08], {extrapolateRight: 'clamp'}) : 1;
+  const zoom = line.zoom && cur?.type !== 'clip3d' ? interpolate(t - line.start, [0, 0.18], [1, 1.08], {extrapolateRight: 'clamp'}) : 1;
   const last = p.duration;
   const sub = splitLine(line.line);
   const stroke = {WebkitTextStroke: `16px ${c.dark}`, paintOrder: 'stroke fill' as const};
@@ -83,15 +101,16 @@ export const Dialogue = (p: Props) => {
       {p.sounds.map((s, i) => <Sequence key={i} from={Math.round(s.at * fps)} layout="none"><Audio src={staticFile(`sounds/${s.name}.wav`)} volume={0.35} /></Sequence>)}
       <AbsoluteFill style={{transform: `scale(${zoom})`, transformOrigin: line.speaker === 'Zundamon' ? '88% 60%' : '12% 55%'}}>
       <Board title={p.title} book={p.book} sections={p.sections} now={now} visual={visual} />
-      <Character who="Metan" side="left" width={440} line={line} chara={p.charas.Metan} />
-      <Character who="Zundamon" side="right" width={440} line={line} chara={p.charas.Zundamon} />
+      {clip ? <Clip key={clip.from} v={clip} /> : null}
+      <AbsoluteFill style={corner('left')}><Character who="Metan" side="left" width={440} line={line} chara={p.charas.Metan} /></AbsoluteFill>
+      <AbsoluteFill style={corner('right')}><Character who="Zundamon" side="right" width={440} line={line} chara={p.charas.Zundamon} /></AbsoluteFill>
       </AbsoluteFill>
       {line.telop ? <Telop key={line.start} text={line.telop.text} at={line.telop.at} right={(line.telop.who ?? line.speaker) === 'Zundamon'} /> : null}
       <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: 270, background: 'rgba(20,16,12,.55)'}} />
       <div style={{position: 'absolute', left: 90, right: 90, bottom: 18, height: 236, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
         <div lang="ja" style={{fontSize: subtitleSize(sub), fontWeight: 700, lineHeight: 1.42, color: '#fff', textAlign: 'center', ...phrase, ...stroke}}>{sub.map((l, i) => <div key={i}>{l}</div>)}</div>
       </div>
-      <div style={{position: 'absolute', right: 24, top: 14, fontSize: 22, color: '#5b4636'}}>VOICEVOX:ずんだもん / VOICEVOX:四国めたん / 立ち絵:坂本アヒル</div>
+      <div style={{position: 'absolute', right: 24, top: 14, fontSize: 22, color: small > 0.5 ? '#dfe5e8' : '#5b4636'}}>VOICEVOX:ずんだもん / VOICEVOX:四国めたん / 立ち絵:坂本アヒル</div>
     </AbsoluteFill>
   );
 };

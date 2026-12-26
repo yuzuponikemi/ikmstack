@@ -141,7 +141,7 @@ const Body = ({v}: {v: Visual}) => {
   const pop = usePop();
   const t = useCurrentFrame() / useVideoConfig().fps;
   switch (v.type) {
-    case 'section': return null;
+    case 'section': case 'clip3d': return null;
     case 'figure': return <Figure v={v} />;
     case 'sim': return <Sim v={v} />;
     case 'plot': return <Plot v={v} />;

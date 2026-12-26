@@ -25,7 +25,7 @@ FACES = {"Zundamon": {"normal", "smile", "think", "surprise", "smug", "troubled"
 KEYS = {"section": {}, "compare": {"left", "right", "op"}, "cards": {"items"}, "checks": {"rows"}, "flow": {"steps"}, "big": {"text"},
         "graph": {"xLabel", "yLabel", "series"}, "range": {"left", "right"}, "balance": {"notes"},
         "shape": {"shape", "layers"}, "bar": {"parts"}, "matrix": {"xLabel", "yLabel", "items"}, "integral": {"fill", "phases"}, "figure": {"fig", "credit"},
-        "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "plot": {"sim", "stages", "credit"}, "layers3d": {"stages"}, "cavity": {"stages"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
+        "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "plot": {"sim", "stages", "credit"}, "layers3d": {"stages"}, "cavity": {"stages"}, "clip3d": {"clip", "cues"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
 LIMIT = {"rows": 4, "items": 6, "steps": 4, "series": 3, "notes": 3, "layers": 4, "parts": 4, "phases": 3, "marks": 5, "views": 4, "stages": 5, "labels": 10}
 SHOWS = {"layers3d": {"stack", "focus", "all", "gradient", "select", "shelve"}, "cavity": {"rough", "filter", "single", "ring"}}
 bad = []
@@ -115,14 +115,23 @@ for i, v in enumerate(V):
         continue
     if nxt <= s:
         bad.append(f"{w}: 次の図より後に始まる")
-    elif nxt - s > 28:
+    elif nxt - s > (60 if v["type"] == "clip3d" else 28):
         bad.append(f"{w}: {nxt - s:.0f}秒も同じ図のまま")
     elif nxt - s < {"section": 1.5, "big": 3}.get(v["type"], 5.5):
         bad.append(f"{w}: {nxt - s:.1f}秒しか出ない")
-    if v["type"] not in ("section", "big") and not v.get("head") and i > 0:
+    if v["type"] not in ("section", "big", "clip3d") and not v.get("head") and i > 0:
         bad.append(f"{w}: head が無い")
     if v["type"] == "figure":
         check_figure(v, w, s, nxt)
+    if v["type"] == "clip3d":
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", v.get("clip", "")) or sum(x.get("clip") == v.get("clip") for x in V) > 1:
+            bad.append(f"{w}: clip「{v.get('clip')}」は、章の中で重ならない英小文字の名前にする")
+        if i and V[i - 1]["type"] == "clip3d":
+            bad.append(f"{w}: clip3d が続く(1つの場面にまとめて、中で切り替える)")
+    for k, r in (v.get("cues") or {}).items():
+        a = when(r, w)
+        if a is not None and not (s - 0.01 <= a <= nxt):
+            bad.append(f"{w}: 合図 {k} が {a:.1f}秒、場面は {s:.1f}〜{nxt:.1f}秒")
     for st in v.get("stages", []) if v["type"] in SHOWS else []:
         if st.get("show") not in SHOWS[v["type"]]:
             bad.append(f"{w}: 知らない show {st.get('show')}")
@@ -219,6 +228,9 @@ if sum(bool(d.get("react")) for d in D) > 0.3 * len(D):
     bad.append("react が多い(全体の3割まで)")
 mins = end / 60
 cnt = lambda k: sum(bool(d.get(k)) for d in D)
+clips = [(starts[i + 1] if i + 1 < len(V) else end) - starts[i] for i, v in enumerate(V) if v.get("type") == "clip3d" and None not in starts]
+if clips:
+    print(f"3Dの場面 {len(clips)}つ、合計 {sum(clips):.0f}秒(全体の {sum(clips) / end:.0%})")
 print(f"{len(V)}図({end / max(1, len(V)):.0f}秒に1枚) / {len(D)}行 / telop {cnt('telop')} zoom {cnt('zoom')} se {cnt('se')} react {cnt('react')} / {mins:.1f}分")
 print("種類:", {t: sum(v.get('type') == t for v in V) for t in KEYS})
 print("\n".join(bad) if bad else "問題なし")
