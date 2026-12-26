@@ -225,7 +225,7 @@ def test_new_scenes_are_checked(tmp_path):
 
 
 def test_clip3d_is_checked_and_timed(tmp_path):
-    """3Dの場面: 合図が秒になり、場面の外の合図・続く場面・長すぎる場面は止める。"""
+    """3Dの場面: 合図が秒になり、場面の外の合図と、同じ名前の場面は止める。"""
     v = example()
     i = next(k for k, x in enumerate(v) if x["type"] not in ("section", "big") and k > 2 and v[k + 1]["type"] != "section")
     v[i] = {"type": "clip3d", "from": v[i]["from"], "clip": "tour", "cues": {"go": v[i]["from"]}}
@@ -244,4 +244,4 @@ def test_clip3d_is_checked_and_timed(tmp_path):
     bad = json.loads(json.dumps(v))
     bad[i + 1] = {"type": "clip3d", "from": bad[i + 1]["from"], "clip": "tour", "cues": {}}
     o = board(tmp_path, bad).stdout
-    assert "clip3d が続く" in o and "重ならない" in o
+    assert "重ならない" in o
