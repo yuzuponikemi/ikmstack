@@ -27,7 +27,7 @@ description: Build a 3D explainer for a machine, instrument or mechanism — a T
 | 4 形 | `stage.js`。部品は `kit.js` のものを使う | `render.mjs shots` を大きいまま見る |
 | 5 演出 | `director.js`。場面・カメラ・状態・名札・説明板・出典 | `render.mjs check` が通る |
 | 6 目視 | `render.mjs sheet 3` の一覧を**全部**見る(§3) | 直したら check と sheet をやり直す |
-| 7 書き出し | `render.mjs video 30` → `render.mjs web` | 長さ・音量。直したあとの版を見直す |
+| 7 書き出し | `render.mjs video 30` → `render.mjs web` | 長さ・音量・画質。`web` は28MBに収まるまで圧縮を強める(Artifact とチャットの上限のため)。直したあとの版を見直す |
 | 8 ページ | `index.html` の見出しと説明、`page.js` の場面と出典の表、`poster.jpg` | `check_page.mjs` と、出てきた画像を全部見る |
 | 9 渡す | Artifact にする(§4) | |
 

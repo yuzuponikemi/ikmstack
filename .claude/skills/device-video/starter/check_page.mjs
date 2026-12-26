@@ -6,7 +6,7 @@ const sv = http.createServer((q, r) => { let u = q.url.split('?')[0]; if (u == '
 const b = await chromium.launch({channel: 'chrome', headless: true, args: [...(process.platform == 'darwin' ? ['--use-angle=metal'] : []), '--ignore-gpu-blocklist']}); let bad = 0;
 for (const [n, w, h] of [['pc', 1280, 860], ['sp', 390, 800]]) {
   const p = await b.newPage({viewport: {width: w, height: h}, deviceScaleFactor: n == 'sp' ? 2 : 1});
-  p.on('console', m => { if (m.type() == 'error' && !m.location().url.endsWith('favicon.ico')) { bad++; console.log(n, m.text().slice(0, 300), m.location().url); } }); p.on('pageerror', e => { bad++; console.log(n, e.stack); });
+  p.on('console', m => { if (m.type() == 'error' && !m.location().url.endsWith('favicon.ico')) { bad++; console.log(n, m.text().slice(0, 300), m.location().url); } }); p.on('pageerror', e => { bad++; console.log(n, e.message, e.stack); });
   await p.goto(`http://127.0.0.1:${sv.address().port}/`); await p.waitForFunction('window.ready', null, {timeout: 40000}); await p.waitForTimeout(800); await p.screenshot({path: `${out}/${n}_top.png`});
   const over = await p.evaluate('document.documentElement.scrollWidth-innerWidth'); if (over > 0) bad++; console.log(n, '横はみ出し', over); await p.evaluate("document.getElementById('st').scrollIntoView()");
   for (let i = 0; i < await p.evaluate('count'); i++) { await p.evaluate(i => pick(i), i); await p.waitForTimeout(1500); await p.screenshot({path: `${out}/${n}_${i}.png`}); }
