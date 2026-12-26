@@ -20,6 +20,7 @@ import re
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I leaves the script dir off the path
 import guide as guide_mod
+import refs as refs_mod
 from texmath import display_math, inline_math   # TeX math from LaTeX books -> MathML
 
 CSS = r"""
@@ -270,6 +271,7 @@ def main():
                    "figure": "<figure>"}[t]
 
     guide = guide_mod.Guide(re.sub(r"\.src\.jsonl$", ".guide.json", a.src), src)
+    cites = refs_mod.popups()        # abstracts of the cited papers (refs.py), {} for a book without them
     map_at = None
     first_heading = True
     for u in src:
@@ -341,6 +343,9 @@ def main():
             wrap_dd = any(c["t"] == "dl" for c in ctx)
             p = f'<p class="blk" tabindex="0">{inline(ja)}</p>{en}'
             if guide and k == "para": p = guide.para(u["id"], p)
+            if (cites.get(u["id"]) or {}).get("ja"):      # open the abstract from the reference list too
+                PEEKS.setdefault(u["id"], (ja, u["text"]))
+                p = p.replace("</p>", f' <a href="#{u["id"]}" class="in abs-b" data-peek="{u["id"]}">要旨</a></p>', 1)
             body.append(f"<dd>{p}</dd>" if wrap_dd else p)
     close_to(0)
     if guide: body.insert(map_at, guide.head())
@@ -432,7 +437,7 @@ const pkEn=sh.querySelector('.pk-en');
 function peek(ja,en,href){sh.querySelector('.pk-ja').innerHTML=ja;sh.querySelector('.pk-orig').innerHTML=en||'';
   pkEn.hidden=!en;sh.classList.toggle('en-on',!!en&&root.classList.contains('show'));
   pkEn.setAttribute('aria-pressed',sh.classList.contains('en-on'));
-  sh.querySelector('.pk-go').dataset.href=href;sh.hidden=false;sh.querySelector('.pk-body').scrollTop=0}
+  const g=sh.querySelector('.pk-go');g.dataset.href=href;g.hidden=!!(lastA&&lastA.classList.contains('abs-b'));sh.hidden=false;sh.querySelector('.pk-body').scrollTop=0}
 pkEn.addEventListener('click',()=>{sh.classList.toggle('en-on');pkEn.setAttribute('aria-pressed',sh.classList.contains('en-on'))});
 document.addEventListener('click',e=>{
   const a=e.target.closest('a.in');if(!a||a.closest('#peek .pk-orig'))return;e.preventDefault();e.stopPropagation();
@@ -461,6 +466,7 @@ showBack();
         side_html = sb.build(json.load(open(a.toc, encoding="utf-8")), cur, book_title=a.book_title, home=a.back if a.back != "./" else "index.html")
         side_css, side_btn = sb.CSS, '<button type="button" class="side-btn" aria-label="目次を開く">☰ 目次</button>'
         js = js.replace("</script>", sb.JS + "</script>")
+    if cites: side_css += refs_mod.CSS
     if guide: side_css += guide_mod.CSS; js = js.replace("</script>", guide_mod.JS + "</script>")
     doc = (f'<!doctype html><html lang="ja"><head><meta charset="utf-8">'
            f'<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
@@ -476,7 +482,8 @@ showBack();
              '<div class="pk-bar"><button type="button" class="pk-en" aria-pressed="false">原文</button><span class="sp"></span>'
              '<button type="button" class="pk-go">そこへ移動</button><button type="button" class="pk-x">閉じる</button></div></div>'
            + '<script type="application/json" id="peek-data">'
-           + json.dumps({k: {"ja": inline(ja), "en": en_inline(en)} for k, (ja, en) in list(PEEKS.items())},
+           + json.dumps({k: refs_mod.popup_html(cites[k], ja, inline) if k in cites else {"ja": inline(ja), "en": en_inline(en)}
+                         for k, (ja, en) in list(PEEKS.items())},
                         ensure_ascii=False).replace("</", "<\\/") + "</script>"
            + js + "</body></html>")
     open(a.out, "w", encoding="utf-8").write(doc)
