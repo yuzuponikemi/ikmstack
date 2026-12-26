@@ -17,7 +17,7 @@
 
 ## 出力 `check_script.jsonl`(1行1件)
 
-- 直す: `{"line": 番号, "type": "...", "severity": "major|minor", "old": "元の台詞(一字一句そのまま)", "fix": "置き換える台詞", "units": ["..."], "why": "..."}`
+- 直す: `{"line": 番号, "type": "...", "severity": "major|minor", "old": "元の台詞(一字一句そのまま)", "fix": "置き換える台詞", "units": ["..."], "why": "..."}`(根拠の単元も変わるなら `"src": [新しい一覧]` を足す)
 - 足す(omitted): `{"after": 番号, "type": "omitted", "severity": "...", "add": [{"speaker": "Metan", "line": "...", "src": ["..."]}], "units": ["..."], "why": "..."}`
 
 major は「聴き手が本の主張を誤って覚える」もの。fix と add は、口調(ずんだもん=ボク・〜のだ/めたん=わたくし・〜わ・〜かしら)を保ち、60字以内、括弧・記号なし、英字は依頼文の許可リストと `spoken_add.json` の語だけ。

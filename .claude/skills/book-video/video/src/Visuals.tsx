@@ -1,7 +1,8 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
-import {spring, useCurrentFrame, useVideoConfig} from 'remotion';
-import type {IconName, Visual} from './types';
+import {Img, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {Sim, Tweezer3D} from './Scenes';
+import type {Box, IconName, Visual} from './types';
 
 const INK = '#3a2c22', ORANGE = '#e8833a', BLUE = '#3b7fb8', GREEN = '#4a9a3f', RED = '#cf4436', SOFT = '#f6ecdc';
 
@@ -26,6 +27,9 @@ const fitText = (s: string, w: number, max: number) => {
   const len = Math.max(...s.split('\n').map((l) => [...l].reduce((n, c) => n + (c.charCodeAt(0) < 0x80 ? 0.66 : 1), 0)));
   return Math.min(max, Math.floor(w / Math.max(1, len)));
 };
+
+/** 字の大きさを1としたときの行の幅。 */
+const fitTextWidth = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) < 0x80 ? 0.62 : 1), 0);
 
 /** 中身が枠より大きければ、はみ出さない大きさまで縮める。 */
 const Fit = ({children}: {children: ReactNode}) => {
@@ -88,11 +92,59 @@ const Mark = ({kind}: {kind: 'o' | 'x' | 'tri' | 'dot'}) => {
   );
 };
 
+/** 論文や本の原図。crop の範囲を枠いっぱいに出し、views の時刻に次の範囲へ寄る。marks は囲みと札、labels は原図の英語を隠す日本語の札。 */
+const Figure = ({v}: {v: Extract<Visual, {type: 'figure'}>}) => {
+  const pop = usePop();
+  const t = useCurrentFrame() / useVideoConfig().fps;
+  const W = 900, H = v.head ? 468 : 530;
+  const stops = [{crop: v.crop ?? ([0, 0, 1, 1] as Box), at: v.from}, ...(v.views ?? [])];
+  const n = stops.filter((s) => s.at <= t).length - 1, cur = stops[Math.max(0, n)], prev = stops[Math.max(0, n - 1)];
+  const x = Math.min(1, Math.max(0, (t - cur.at) / 0.7)), k = n > 0 ? x * x * (3 - 2 * x) : 1;
+  const c = cur.crop.map((q, i) => prev.crop[i] + (q - prev.crop[i]) * k);
+  const s = Math.min(W / (c[2] * v.w), H / (c[3] * v.h)); // 原図の1画素が画面で何画素になるか
+  const w = c[2] * v.w * s, h = c[3] * v.h * s;
+  const at = (b: Box) => ({x: (b[0] - c[0]) * v.w * s, y: (b[1] - c[1]) * v.h * s, w: b[2] * v.w * s, h: b[3] * v.h * s});
+  const inside = (b: Box) => b[0] + b[2] / 2 >= cur.crop[0] && b[0] + b[2] / 2 <= cur.crop[0] + cur.crop[2] && b[1] + b[3] / 2 >= cur.crop[1] && b[1] + b[3] / 2 <= cur.crop[1] + cur.crop[3];
+  const ox = (W - w) / 2, oy = (H - h) / 2;
+  return (
+    <div style={{width: W}}>
+      <div style={{position: 'relative', width: W, height: H}}>
+        <div style={{position: 'absolute', left: ox, top: oy, width: w, height: h, overflow: 'hidden', background: '#fff', borderRadius: 8}}>
+          <Img src={staticFile(v.src)} style={{position: 'absolute', maxWidth: 'none', left: -c[0] * v.w * s, top: -c[1] * v.h * s, width: v.w * s, height: v.h * s}} />
+          {(v.labels ?? []).filter((l) => t >= (l.at ?? 0)).map((l, i) => {
+            const b = at(l.box), r = l.rot ?? 0, lw = r ? b.h : b.w, lh = r ? b.w : b.h, ls = l.text.split('\n');
+            return <div key={i} style={{position: 'absolute', left: b.x, top: b.y, width: b.w, height: b.h, background: '#fff', ...row}}>
+              <div style={{flexShrink: 0, width: lw, transform: r ? `rotate(${r}deg)` : undefined, textAlign: 'center', whiteSpace: 'pre', fontWeight: 700, color: INK, lineHeight: 1.15,
+                fontSize: Math.min(fitText(l.text, lw, 32), Math.floor(lh / ls.length / 1.1))}}>{l.text}</div></div>;
+          })}
+        </div>
+        {(v.marks ?? []).map((m, i) => {
+          if (!inside(m.box) || t < m.at || (n > 0 && k < 1 && m.at < cur.at)) return null;
+          const b = at(m.box), p = pop(m.at), col = m.color ? {red: RED, blue: BLUE, orange: ORANGE, green: GREEN}[m.color] : [RED, BLUE, ORANGE, GREEN][i % 4], side = m.side ?? 'top';
+          const ls = (m.text ?? '').split('\n'), fs = 30, tw = Math.max(...ls.map((q) => fitTextWidth(q))) * fs + 28, th = ls.length * fs * 1.25 + 10;
+          const bx = ox + b.x, by = oy + b.y;
+          const lx = side === 'left' ? bx - tw - 10 : side === 'right' ? bx + b.w + 10 : bx + b.w / 2 - tw / 2;
+          const ly = side === 'top' ? by - th - 8 : side === 'bottom' ? by + b.h + 8 : by + b.h / 2 - th / 2;
+          return <div key={i} style={{opacity: Math.min(1, p * 1.5)}}>
+            <div style={{position: 'absolute', left: bx - 6, top: by - 6, width: b.w + 12, height: b.h + 12, boxSizing: 'border-box', border: `6px solid ${col}`, borderRadius: 14, transform: `scale(${1.25 - 0.25 * p})`}} />
+            {m.text ? <div style={{position: 'absolute', left: Math.min(W - tw, Math.max(0, lx)), top: Math.min(H - th, Math.max(0, ly)), width: tw, height: th, ...row, background: col, borderRadius: 12,
+              color: '#fff', fontSize: fs, fontWeight: 700, lineHeight: 1.25, whiteSpace: 'pre', textAlign: 'center'}}>{m.text}</div> : null}
+          </div>;
+        })}
+      </div>
+      <div style={{textAlign: 'right', fontSize: 22, color: '#8a7666', marginTop: 4, height: 28}}>{v.credit ?? ''}</div>
+    </div>
+  );
+};
+
 const Body = ({v}: {v: Visual}) => {
   const pop = usePop();
   const t = useCurrentFrame() / useVideoConfig().fps;
   switch (v.type) {
     case 'section': return null;
+    case 'figure': return <Figure v={v} />;
+    case 'sim': return <Sim v={v} />;
+    case 'tweezer3d': return <Tweezer3D v={v} />;
     case 'compare': {
       // 補足が2行のときは絵と字を少し小さくして、カードの上下に余白を残す
       const two = [v.left, v.right].some((x) => x.sub?.includes('\n'));
@@ -281,6 +333,61 @@ const Body = ({v}: {v: Visual}) => {
               <text y={14} textAnchor="middle" fontSize={40} fontWeight={700} fill={INK}>{p.label}</text></g>;
           })}
         </svg>
+      );
+    }
+    case 'array': {
+      // 2種類が市松に並ぶ格子。beam は光の当たる範囲、lit はその光に反応する(光る)もの
+      const ph = v.phases.filter((p) => p.at <= t).at(-1), k = ph ? Math.min(1, (t - ph.at) / 0.5) : 0;
+      const c = ph?.color === 'green' ? '#4fb06a' : '#8a5cd0', nx = 8, ny = 4, S = 82;
+      return (
+        <div style={{width: 860, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14}}>
+          <div style={{...row, gap: 44}}>{v.names.map((q, i) => <div key={i} style={{...row, gap: 12}}><div style={{width: 30, height: 30, borderRadius: 15, background: i ? BLUE : RED}} /><Text size={32}>{q}</Text></div>)}</div>
+          <svg viewBox={`-30 -14 ${nx * S + 60} ${ny * S + 28}`} width={740}>
+            <rect x={-24} y={-8} width={nx * S + 48} height={ny * S + 16} rx={24} fill={c} opacity={ph?.beam === 'all' ? 0.26 * k : 0} />
+            <path d={[...Array.from({length: ny}, (_, j) => `M0 ${(j + 0.5) * S} H${nx * S}`), ...Array.from({length: nx}, (_, i) => `M${(i + 0.5) * S} 0 V${ny * S}`)].join(' ')} stroke="#cbbda9" strokeWidth={3} />
+            {Array.from({length: nx * ny}, (_, n) => {
+              const i = n % nx, j = Math.floor(n / nx), second = (i + j) % 2 === 1, x = (i + 0.5) * S, y = (j + 0.5) * S;
+              const on = ph && (ph.lit === 'both' || (ph.lit === 'second' && second));
+              const glow = on ? k * (0.75 + 0.25 * Math.sin(t * 6 + n)) : 0;
+              return <g key={n}>
+                {ph?.beam === 'second' && second ? <circle cx={x} cy={y} r={38} fill={c} opacity={0.3 * k} /> : null}
+                {on ? <g stroke="#f5b82e" strokeWidth={6} strokeLinecap="round" opacity={glow}>{Array.from({length: 8}, (_, q) => { const a = (q * Math.PI) / 4; return <path key={q} d={`M${x + 25 * Math.cos(a)} ${y + 25 * Math.sin(a)} L${x + 35 * Math.cos(a)} ${y + 35 * Math.sin(a)}`} />; })}</g> : null}
+                <circle cx={x} cy={y} r={18} fill={second ? BLUE : RED} /></g>;
+            })}
+          </svg>
+          {ph ? <Pop key={ph.at} at={ph.at} style={{background: SOFT, borderRadius: 20, padding: '8px 34px'}}><Text size={fitText(ph.text, 780, 38)}>{ph.text}</Text></Pop> : <div style={{height: 67}} />}
+        </div>
+      );
+    }
+    case 'wave': return (
+      <div style={{width: 870, display: 'flex', flexDirection: 'column', gap: 20}}>
+        {v.rows.map((r, i) => {
+          const H = v.rows.length > 2 ? 130 : 180, to = Math.min(1, Math.max(0, (t - r.at) / 1.2)), c = [BLUE, ORANGE, GREEN][i % 3];
+          const d = Array.from({length: 121}, (_, k) => (k / 120) * to).map((x) => `${x * 520},${H / 2 - Math.sin(x * Math.PI * 6) * r.amp * (H / 2 - 12)}`).join(' L');
+          return <Pop key={i} at={r.at} style={{display: 'flex', alignItems: 'center', gap: 26, background: SOFT, borderRadius: 22, padding: '12px 24px'}}>
+            <div style={{width: 270}}><Text size={fitText(r.label, 262, 40)} color={c}>{r.label}</Text>{r.sub ? <Text size={fitText(r.sub, 262, 30)}>{r.sub}</Text> : null}</div>
+            <svg viewBox={`0 0 526 ${H}`} width={526}><path d={`M0 ${H / 2} H526`} stroke="#cbbda9" strokeWidth={3} strokeDasharray="8 8" /><path d={`M${d}`} fill="none" stroke={c} strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" /></svg></Pop>;
+        })}
+        <div style={{fontSize: 24, color: '#8a7666'}}>※ イメージ図</div>
+      </div>
+    );
+    case 'error': {
+      const X = (q: number) => 40 + ((q - v.min) / (v.max - v.min)) * 780, u = v.unit ?? '';
+      const e = Math.min(1, Math.max(0, (t - v.errAt) / 0.8)), a = pop(v.valueAt), rf = v.ref ? pop(v.ref.at) : 0;
+      const step = [0.5, 1, 2, 5, 10, 20].find((q) => (v.max - v.min) / q <= 8) ?? 50;
+      const ticks = Array.from({length: 60}, (_, i) => Math.ceil(v.min / step) * step + i * step).filter((q) => q <= v.max + 1e-9);
+      return (
+        <div style={{width: 860, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12}}>
+          <svg viewBox="0 0 860 300" width={860}>
+            <path d="M20 230 H840" stroke={INK} strokeWidth={5} strokeLinecap="round" />
+            {ticks.map((q) => <g key={q}><path d={`M${X(q)} 222 V238`} stroke={INK} strokeWidth={4} /><text x={X(q)} y={274} textAnchor="middle" fontSize={28} fontWeight={700} fill="#8a7666">{`${q}${u}`}</text></g>)}
+            {v.ref ? <g opacity={Math.min(1, rf * 1.5)}><path d={`M${X(v.ref.value)} 60 V230`} stroke={GREEN} strokeWidth={6} strokeDasharray="12 10" /><text x={X(v.ref.value)} y={44} textAnchor="middle" fontSize={32} fontWeight={700} fill={GREEN}>{v.ref.label}</text></g> : null}
+            {e > 0 ? <g><rect x={X(v.value - v.err * e)} y={122} width={X(v.value + v.err * e) - X(v.value - v.err * e)} height={56} rx={8} fill={ORANGE} opacity={0.35} />
+              <path d={`M${X(v.value - v.err * e)} 150 H${X(v.value + v.err * e)} M${X(v.value - v.err * e)} 126 V174 M${X(v.value + v.err * e)} 126 V174`} stroke={ORANGE} strokeWidth={7} strokeLinecap="round" /></g> : null}
+            <g opacity={Math.min(1, a * 1.5)}><circle cx={X(v.value)} cy={150} r={15} fill={RED} /><text x={X(v.value) - 14} y={104} textAnchor="end" fontSize={44} fontWeight={700} fill={RED}>{`${v.value}${u}`}</text></g>
+          </svg>
+          {(v.notes ?? []).map((x, i) => <Pop key={i} at={x.at} style={{background: SOFT, borderRadius: 20, padding: '8px 34px', textAlign: 'center'}}><Text size={fitText(x.text, 780, 38)}>{x.text}</Text></Pop>)}
+        </div>
       );
     }
     case 'balance': {

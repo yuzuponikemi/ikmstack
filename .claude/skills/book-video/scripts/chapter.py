@@ -6,6 +6,7 @@
   chapter.py script ch09                 台本を検査し、lines.txt と readings.tsv を作る
   chapter.py voice  ch09                 音声と timing.json を作る
   chapter.py board  ch09                 図と演出を検査する
+  chapter.py figs   ch09 [--only 3,8|all]  図を静止画にして figs_check/ に出す(下見。省くと原図を使う図だけ)
   chapter.py build  ch09 [--until 秒]    動画を書き出し、点検用の一覧を作り、deliver へ置く
 
 <W>/book.json の例は assets/book.example.json。章のデータは <W>/chapters/<章>/。
@@ -21,10 +22,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("step", choices=["setup", "prep", "script", "voice", "board", "build"])
+ap.add_argument("step", choices=["setup", "prep", "script", "voice", "board", "figs", "build"])
 ap.add_argument("chapter", nargs="?")
 ap.add_argument("--work", default=".")
 ap.add_argument("--until", type=float)
+ap.add_argument("--only", help="figs: 静止画にする図の番号(例 14,38,59)。all で全部。省くと原図の図だけ")
 a = ap.parse_args()
 W = Path(a.work).expanduser().resolve()
 B = json.loads((W / "book.json").read_text())
@@ -70,9 +72,14 @@ def setup():
 
 def prep():
     src = path("source")
+    d.mkdir(parents=True, exist_ok=True)
+    if not (src / f"{ch}.src.jsonl").exists() and (src / f"{ch}.html").exists():   # 読むページから取る(図も取れる)
+        run("uv", "run", "-q", "--with", "pillow", "python", "-I", HERE / "page_units.py", src / f"{ch}.html", d)
+        if not (d / "glossary.json").exists():
+            (d / "glossary.json").write_text("[]")
+        return
     units = jsonl(src / f"{ch}.src.jsonl")
     ja = {u["id"]: u["ja"] for u in jsonl(src / f"{ch}.B.jsonl")}
-    d.mkdir(parents=True, exist_ok=True)
     with open(d / "units.txt", "w") as f:
         for u in units:
             text = ja.get(u["id"]) or u.get("text") or ""   # 訳さない単元(コードなど)は原文のまま
@@ -100,7 +107,7 @@ def merge_spoken():
 
 def script():
     allow = ",".join([*B.get("allow", ["Google", "API", "CI", "OS", "CPU", "C"]), *merge_spoken()])
-    r = subprocess.run(["python3", str(HERE / "check_script.py"), str(d / "script.json"), str(d / "units.txt"), "--chars", B.get("chars", "6500-7500"), "--allow", allow])
+    r = subprocess.run(["python3", str(HERE / "check_script.py"), str(d / "script.json"), str(d / "units.txt"), "--chars", B.get("chars_by", {}).get(ch) or B.get("chars", "6500-7500"), "--allow", allow])
     with open(d / "lines.txt", "w") as f:
         run("python3", HERE / "number_lines.py", d / "script.json", stdout=f)
     if r.returncode:
@@ -119,20 +126,47 @@ def board():
     run("python3", HERE / "check_board.py", d / "timing.json", d / "visuals.json", d / "direction.json")
 
 
+def make_props(part=""):
+    title = json.loads((d / "script.json").read_text())["title"]
+    num, _, name = title.partition(" ")
+    if not name:
+        num, name = "", title
+    props = d / f"{ch}{part}.json"
+    run("python3", HERE / "prepare.py", d / "timing.json", d / "voice.mp3", props, "--video", W / "video", "--title", name, "--book", f"{B['title']}　{num}".strip(),
+        "--visuals", d / "visuals.json", "--direction", d / "direction.json", *(["--until", a.until] if a.until else []))
+    return props
+
+
+def figs():
+    """原図の図ごとに、範囲が替わる直前と最後のコマを静止画にする。番号は visuals.json の番号。"""
+    props = make_props("_figs")
+    p = json.loads(props.read_text())
+    out = d / "figs_check"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir()
+    bundle = d / "_bundle"
+    shutil.rmtree(bundle, ignore_errors=True)
+    run("npx", "remotion", "bundle", "src/index.ts", "--out-dir", bundle, "--log=error", cwd=W / "video")
+    V = p["visuals"]
+    jobs = []
+    for i, v in enumerate(V):
+        if a.only == "all" or (str(i) in a.only.split(",") if a.only else v["type"] == "figure"):
+            end = V[i + 1]["from"] if i + 1 < len(V) else p["duration"]
+            for j, t in enumerate([x["at"] for x in v.get("views", []) + v.get("stages", [])[1:] + v.get("phases", [])[1:]] + [end]):
+                jobs.append((out / f"{i:03d}{'abcde'[j]}.jpg", t - 0.15))
+    for f, t in jobs:
+        run("npx", "remotion", "still", bundle, "Dialogue", f, f"--frame={int(t * 30)}", f"--props={props}", "--scale=0.6", "--image-format=jpeg", "--log=error", cwd=W / "video")
+    shutil.rmtree(bundle)
+    print(len(jobs), "枚:", out)
+
+
 def build():
     # 途中で止まったときに、前の動画や点検用の一覧を新しいものと取り違えないよう、先に消す
     for f in [d / f"{B.get('prefix', '')}{ch}{'_part' if a.until else ''}.mp4", *d.glob("sheet_*.jpg")]:
         f.unlink(missing_ok=True)
     board()
-    title = json.loads((d / "script.json").read_text())["title"]
-    num, _, name = title.partition(" ")
-    if not name:
-        num, name = "", title
     part = "_part" if a.until else ""
-    props = d / f"{ch}{part}.json"
-    video = W / "video"
-    run("python3", HERE / "prepare.py", d / "timing.json", d / "voice.mp3", props, "--video", video, "--title", name, "--book", f"{B['title']}　{num}".strip(),
-        "--visuals", d / "visuals.json", "--direction", d / "direction.json", *(["--until", a.until] if a.until else []))
+    video, props = W / "video", make_props(part)
     out = d / f"{B.get('prefix', '')}{ch}{part}.mp4"
     t = time.time()
     run("npx", "remotion", "render", "src/index.ts", "Dialogue", out, f"--props={props}", "--log=error", "--crf=23", cwd=video)
@@ -158,4 +192,4 @@ def build():
 
 if a.step != "setup" and not ch:
     ap.error("章の ID が要る")
-{"setup": setup, "prep": prep, "script": script, "voice": voice, "board": board, "build": build}[a.step]()
+{"setup": setup, "prep": prep, "script": script, "voice": voice, "board": board, "figs": figs, "build": build}[a.step]()

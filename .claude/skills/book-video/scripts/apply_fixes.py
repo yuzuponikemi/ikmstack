@@ -2,7 +2,7 @@
 """照合・点検の指摘(JSON Lines)を当てる。元のファイルは .bak に残す。
 
   python3 apply_fixes.py script  script.json  check_script.jsonl
-      {"line": 番号, "old": "元の台詞", "fix": "直した台詞"}                         置き換え
+      {"line": 番号, "old": "元の台詞", "fix": "直した台詞", "src"?: [...]}                         置き換え
       {"after": 番号, "add": [{"speaker": "...", "line": "...", "src": [...]}]}     その行の後に足す
   python3 apply_fixes.py yomi    script.json  check_readings.jsonl
       {"line": 番号, "old": "元の台詞", "yomi": "読ませる文"}                        字幕はそのままで読みだけ直す
@@ -37,6 +37,7 @@ else:
                 raise SystemExit(f"{f['line']}行の台詞が old と違う:\n  今: {x['line']}\n  old: {f['old']}")
             x["line" if mode == "script" else "yomi"] = f[key]
             if mode == "script":
+                x["src"] = f.get("src", x.get("src", []))
                 x.pop("yomi", None)   # 台詞が変わったら、前の読みは無効
             n += 1
     if mode == "script":
