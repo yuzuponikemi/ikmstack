@@ -126,8 +126,6 @@ for i, v in enumerate(V):
     if v["type"] == "clip3d":
         if not re.fullmatch(r"[a-z][a-z0-9_]*", v.get("clip", "")) or sum(x.get("clip") == v.get("clip") for x in V) > 1:
             bad.append(f"{w}: clip「{v.get('clip')}」は、章の中で重ならない英小文字の名前にする")
-        if i and V[i - 1]["type"] == "clip3d":
-            bad.append(f"{w}: clip3d が続く(1つの場面にまとめて、中で切り替える)")
     for k, r in (v.get("cues") or {}).items():
         a = when(r, w)
         if a is not None and not (s - 0.01 <= a <= nxt):

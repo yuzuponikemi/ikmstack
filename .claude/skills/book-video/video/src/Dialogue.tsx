@@ -60,13 +60,14 @@ const Telop = ({text, at, right}: {text: string; at: number; right: boolean}) =>
   );
 };
 
+const cameFrom3D = (all: Visual[], v: Visual) => all[all.indexOf(v) - 1]?.type === 'clip3d';
 const FADE = 0.35; // 板書と3Dの切り替わり(秒)
-/** 全画面の3Dの映像。板書の上に重ね、出入りで溶かす。 */
-const Clip = ({v}: {v: Extract<Visual, {type: 'clip3d'}>}) => {
+/** 全画面の3Dの映像。板書の上に重ね、出入りで溶かす。次も3Dなら、消さずに次の場面を上に溶かし込む。 */
+const Clip = ({v, chained}: {v: Extract<Visual, {type: 'clip3d'}>; chained: boolean}) => {
   const {fps} = useVideoConfig();
   const t = useCurrentFrame() / fps, f0 = Math.round(v.from * fps);
   return (
-    <AbsoluteFill style={{opacity: interpolate(t, [v.from, v.from + FADE, v.until, v.until + FADE], [0, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})}}>
+    <AbsoluteFill style={{opacity: interpolate(t, [v.from, v.from + FADE, v.until, v.until + FADE], [0, 1, 1, chained ? 1 : 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})}}>
       <Sequence from={f0} durationInFrames={Math.ceil((v.until - v.from + FADE) * fps)}><OffthreadVideo muted src={staticFile(v.src)} /></Sequence>
     </AbsoluteFill>
   );
@@ -84,9 +85,10 @@ export const Dialogue = (p: Props) => {
   const cur = p.visuals.filter((v) => v.from <= t).at(-1);
   // 3Dの間、下の板書は直前の図のままにする
   const visual = p.visuals.filter((v) => v.from <= t && v.type !== 'clip3d').at(-1);
-  const clip = p.visuals.filter((v) => v.type === 'clip3d').find((v) => t >= v.from && t < v.until + FADE);
+  const clips = p.visuals.filter((v) => v.type === 'clip3d').filter((v) => t >= v.from && t < v.until + FADE);
+  const chained = (v: Visual) => p.visuals[p.visuals.indexOf(v) + 1]?.type === 'clip3d';
   // 3Dの間は2人を隅に小さくする(0 = ふつう、1 = 小さい)
-  const small = clip ? interpolate(t, [clip.from, clip.from + FADE, clip.until, clip.until + FADE], [0, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'}) : 0;
+  const small = clips.length > 1 ? 1 : clips.length ? interpolate(t, [clips[0].from, clips[0].from + FADE, clips[0].until, clips[0].until + FADE], [cameFrom3D(p.visuals, clips[0]) ? 1 : 0, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'}) : 0;
   const corner = (side: 'left' | 'right') => ({transform: `scale(${1 - 0.36 * small})`, transformOrigin: `${side} bottom`});
   if (!line) return null;
   const c = COLORS[line.speaker];
@@ -101,7 +103,7 @@ export const Dialogue = (p: Props) => {
       {p.sounds.map((s, i) => <Sequence key={i} from={Math.round(s.at * fps)} layout="none"><Audio src={staticFile(`sounds/${s.name}.wav`)} volume={0.35} /></Sequence>)}
       <AbsoluteFill style={{transform: `scale(${zoom})`, transformOrigin: line.speaker === 'Zundamon' ? '88% 60%' : '12% 55%'}}>
       <Board title={p.title} book={p.book} sections={p.sections} now={now} visual={visual} />
-      {clip ? <Clip key={clip.from} v={clip} /> : null}
+      {clips.map((v) => <Clip key={v.from} v={v} chained={chained(v)} />)}
       <AbsoluteFill style={corner('left')}><Character who="Metan" side="left" width={440} line={line} chara={p.charas.Metan} /></AbsoluteFill>
       <AbsoluteFill style={corner('right')}><Character who="Zundamon" side="right" width={440} line={line} chara={p.charas.Zundamon} /></AbsoluteFill>
       </AbsoluteFill>
