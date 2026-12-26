@@ -7,6 +7,7 @@
   chapter.py voice  ch09                 音声と timing.json を作る
   chapter.py board  ch09                 図と演出を検査する
   chapter.py figs   ch09 [--only 3,8|all]  図を静止画にして figs_check/ に出す(下見。省くと原図を使う図だけ)
+  chapter.py clips  ch09 [--shots] [--only 場面]  3Dの場面(clip3d)を書き出す。--shots は下見の静止画と名札の検査
   chapter.py build  ch09 [--until 秒]    動画を書き出し、点検用の一覧を作り、deliver へ置く
 
 <W>/book.json の例は assets/book.example.json。章のデータは <W>/chapters/<章>/。
@@ -24,11 +25,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("step", choices=["setup", "prep", "script", "voice", "board", "figs", "build"])
+ap.add_argument("step", choices=["setup", "prep", "script", "voice", "board", "figs", "clips", "build"])
 ap.add_argument("chapter", nargs="?")
 ap.add_argument("--work", default=".")
 ap.add_argument("--until", type=float)
-ap.add_argument("--only", help="figs: 静止画にする図の番号(例 14,38,59)。all で全部。省くと原図の図だけ")
+ap.add_argument("--shots", action="store_true", help="clips: 映像でなく、1.2秒おきの静止画を clips_check/ に出す")
+ap.add_argument("--only", help="figs: 静止画にする図の番号(例 14,38,59)。all で全部。省くと原図の図だけ。clips: 場面の名前")
 a = ap.parse_args()
 W = Path(a.work).expanduser().resolve()
 B = json.loads((W / "book.json").read_text())
@@ -179,6 +181,44 @@ def figs():
     print(len(jobs), "枚:", out)
 
 
+def clips():
+    """3Dの場面を、台詞の合図の時刻に合わせて書き出す。3Dのフォルダは book.json の viz3d(無ければ雛形を置く)。"""
+    v = path("viz3d")
+    if not v:
+        raise SystemExit("book.json に viz3d(3Dのフォルダ)が無い")
+    if not (v / "director.js").exists():
+        starter = HERE.parents[1] / "device-video/starter"
+        shutil.copytree(HERE.parent / "clips3d", v, dirs_exist_ok=True)
+        for f in ("kit.js", "ink.js", "stage.js"):
+            shutil.copy(starter / f, v / f)
+        print("雛形を置いた:", v)
+    if not (v / "node_modules").exists():
+        run("npm", "i", "--no-fund", "--no-audit", cwd=v)
+    board()
+    props = make_props()
+    p = json.loads(props.read_text())
+    out = d / "clips_check" if a.shots else W / "video/public/clips" / ch
+    if a.shots:   # 照合用: 場面ごとの時刻と台詞
+        with open(d / "clips.txt", "w") as f:
+            for x in p["visuals"]:
+                if x["type"] == "clip3d":
+                    print(f"## {x['clip']} {x['from']:.1f}〜{x['until']:.1f}秒(静止画 000 は {x['from'] + 0.4:.1f}秒、以後1.2秒おき)", file=f)
+                    print(*[f"  {i} {l['start']:.1f}〜{l['end']:.1f} {l['speaker']}: {l['line']}" for i, l in enumerate(p["lines"]) if l["end"] > x["from"] and l["start"] < x["until"]], sep="\n", file=f)
+    run("node", v / "render.mjs", props, "shots" if a.shots else "video", out, *([a.only] if a.only else []))
+
+
+def stale_clips(props):
+    """書き出した3Dの時刻が、いまの台詞の時刻と合っているか。合わない場面の名前を返す。"""
+    bad = []
+    for v in json.loads(Path(props).read_text())["visuals"]:
+        if v["type"] == "clip3d":
+            f = W / "video/public" / v["src"]
+            m = f.with_suffix(".json")
+            if not f.exists() or not m.exists() or json.loads(m.read_text()) != {k: v[k] for k in ("from", "until", "cues")}:
+                bad.append(v["clip"])
+    return bad
+
+
 def build():
     # 途中で止まったときに、前の動画や点検用の一覧を新しいものと取り違えないよう、先に消す
     for f in [d / f"{B.get('prefix', '')}{ch}{'_part' if a.until else ''}.mp4", *d.glob("sheet_*.jpg")]:
@@ -186,6 +226,8 @@ def build():
     board()
     part = "_part" if a.until else ""
     video, props = W / "video", make_props(part)
+    if not a.until and (bad := stale_clips(props)):
+        raise SystemExit(f"3Dの場面が無いか、台詞の時刻と合わない: {' '.join(bad)}(chapter.py clips {ch} で書き出す)")
     out = d / f"{B.get('prefix', '')}{ch}{part}.mp4"
     t = time.time()
     run("npx", "remotion", "render", "src/index.ts", "Dialogue", out, f"--props={props}", "--log=error", "--crf=23", cwd=video)
@@ -211,4 +253,4 @@ def build():
 
 if a.step != "setup" and not ch:
     ap.error("章の ID が要る")
-{"setup": setup, "prep": prep, "script": script, "voice": voice, "board": board, "figs": figs, "build": build}[a.step]()
+{"setup": setup, "prep": prep, "script": script, "voice": voice, "board": board, "figs": figs, "clips": clips, "build": build}[a.step]()

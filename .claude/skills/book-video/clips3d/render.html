@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><style>body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<canvas id="o"></canvas><script type="module">
+import {createStage} from './stage.js';import {SHOTS} from './director.js';import {overlay, KEEP} from './clip.js';
+const W = 1920, H = 1080, UP = 135; // 下の字幕の帯(270px)を避けて、絵の中心を上へずらす
+const gl = document.createElement('canvas'), st = createStage(gl, {capture: true}); st.size(W, H, 1); st.cam.setViewOffset(W, H, 0, UP, W, H);
+const o = document.getElementById('o'); o.width = W; o.height = H; const c = o.getContext('2d'), ov = Object.assign(document.createElement('canvas'), {width: W, height: H}), oc = ov.getContext('2d'); let s;
+window.gpu = (() => { const g = st.R.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; })();
+window.use = v => { s = SHOTS[v.clip](v.cues, v.from, v.until); };
+window.frame = t => { const k = s.cam(t); st.cam.position.set(...k.p); st.cam.fov = k.fov; st.cam.updateProjectionMatrix(); st.cam.lookAt(...k.g); st.cam.updateMatrixWorld(); st.draw(s.state(t), t); const b = overlay(oc, W, t, s, st); c.drawImage(gl, 0, 0); c.drawImage(ov, 0, 0); return b; };
+window.shot = async (t, q) => { const x = frame(t), b = await new Promise(r => o.toBlob(r, 'image/jpeg', q)); await fetch('/f', {method: 'POST', body: b}); return x; };
+window.KEEP = KEEP; window.ready = 1;</script></html>

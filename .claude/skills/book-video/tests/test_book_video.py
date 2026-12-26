@@ -222,3 +222,26 @@ def test_new_scenes_are_checked(tmp_path):
     w[n] = {"type": "layers3d", "from": at, "head": "図", "stages": [{"show": "select", "plane": 2, "at": at}]}
     out = board(tmp_path, w).stdout
     assert "show" not in out and "plane" not in out, out
+
+
+def test_clip3d_is_checked_and_timed(tmp_path):
+    """3Dの場面: 合図が秒になり、場面の外の合図・続く場面・長すぎる場面は止める。"""
+    v = example()
+    i = next(k for k, x in enumerate(v) if x["type"] not in ("section", "big") and k > 2 and v[k + 1]["type"] != "section")
+    v[i] = {"type": "clip3d", "from": v[i]["from"], "clip": "tour", "cues": {"go": v[i]["from"]}}
+    r = board(tmp_path, v)
+    assert "3Dの場面 1つ" in r.stdout and "合図" not in r.stdout and "clip" not in r.stdout.split("種類:")[1].split("\n", 1)[1], r.stdout
+    out = tmp_path / "ch01.json"
+    (tmp_path / "video").mkdir()
+    (tmp_path / "a.mp3").write_bytes(b"")
+    r = run("prepare.py", tmp_path / "timing.json", tmp_path / "a.mp3", out, "--video", tmp_path / "video", "--title", "t", "--book", "b", "--visuals", tmp_path / "visuals.json")
+    assert r.returncode == 0, r.stderr
+    c = next(x for x in json.loads(out.read_text())["visuals"] if x["type"] == "clip3d")
+    assert c["src"].endswith("/tour.mp4") and c["cues"]["go"] == c["from"] < c["until"]
+    bad = json.loads(json.dumps(v))
+    bad[i]["cues"]["late"] = [0]
+    assert "合図 late" in board(tmp_path, bad).stdout
+    bad = json.loads(json.dumps(v))
+    bad[i + 1] = {"type": "clip3d", "from": bad[i + 1]["from"], "clip": "tour", "cues": {}}
+    o = board(tmp_path, bad).stdout
+    assert "clip3d が続く" in o and "重ならない" in o

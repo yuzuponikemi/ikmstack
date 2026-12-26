@@ -115,7 +115,7 @@ for i, v in enumerate(V):
         continue
     if nxt <= s:
         bad.append(f"{w}: 次の図より後に始まる")
-    elif nxt - s > 28:
+    elif nxt - s > (60 if v["type"] == "clip3d" else 28):
         bad.append(f"{w}: {nxt - s:.0f}秒も同じ図のまま")
     elif nxt - s < {"section": 1.5, "big": 3}.get(v["type"], 5.5):
         bad.append(f"{w}: {nxt - s:.1f}秒しか出ない")
@@ -123,6 +123,11 @@ for i, v in enumerate(V):
         bad.append(f"{w}: head が無い")
     if v["type"] == "figure":
         check_figure(v, w, s, nxt)
+    if v["type"] == "clip3d":
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", v.get("clip", "")) or sum(x.get("clip") == v.get("clip") for x in V) > 1:
+            bad.append(f"{w}: clip「{v.get('clip')}」は、章の中で重ならない英小文字の名前にする")
+        if i and V[i - 1]["type"] == "clip3d":
+            bad.append(f"{w}: clip3d が続く(1つの場面にまとめて、中で切り替える)")
     for k, r in (v.get("cues") or {}).items():
         a = when(r, w)
         if a is not None and not (s - 0.01 <= a <= nxt):
@@ -223,6 +228,9 @@ if sum(bool(d.get("react")) for d in D) > 0.3 * len(D):
     bad.append("react が多い(全体の3割まで)")
 mins = end / 60
 cnt = lambda k: sum(bool(d.get(k)) for d in D)
+clips = [(starts[i + 1] if i + 1 < len(V) else end) - starts[i] for i, v in enumerate(V) if v.get("type") == "clip3d" and None not in starts]
+if clips:
+    print(f"3Dの場面 {len(clips)}つ、合計 {sum(clips):.0f}秒(全体の {sum(clips) / end:.0%})")
 print(f"{len(V)}図({end / max(1, len(V)):.0f}秒に1枚) / {len(D)}行 / telop {cnt('telop')} zoom {cnt('zoom')} se {cnt('se')} react {cnt('react')} / {mins:.1f}分")
 print("種類:", {t: sum(v.get('type') == t for v in V) for t in KEYS})
 print("\n".join(bad) if bad else "問題なし")

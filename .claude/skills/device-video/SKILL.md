@@ -66,6 +66,10 @@ description: Build a 3D explainer for a machine, instrument or mechanism — a T
 - 報告には、リンク、どこまでが資料でどこからが推定か、出典、**音は聴いていない(仮名で確かめただけ)**ことを書く。
 - 記録層に置いたら、`_generated/` と `node_modules/` 以外をコミットし、`README.md`(もとにした資料、推定の範囲、作り直しのコマンド)を付ける。動画は git に入れない。
 
+## 対談の解説動画に差し込むとき
+
+2人の対談の解説動画の中で3Dを見せるなら、語りと字幕は `/book-video` に任せ、ここでは形(`stage.js`)だけを作る。場面の演出と書き出しは book-video の `clips3d/` を使う(同じ `kit.js` で動く)。
+
 ## 続けて良くする
 
 - 装置をまたいで使える部品ができたら、`starter/kit.js` に足す。1つの装置でしか使わないものは入れない。
