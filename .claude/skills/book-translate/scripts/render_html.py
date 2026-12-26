@@ -97,7 +97,7 @@ pre{background:var(--code);padding:1rem;border-radius:6px;overflow-x:auto;font-f
 .math{display:flex;align-items:center;gap:1rem;margin:1.2rem 0;overflow-x:auto}.math math{flex:1;font-size:1.1em}
 .math .eqno{color:var(--muted);font-family:var(--sans);font-size:.9rem;white-space:nowrap}
 math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",math}
-code{font-family:var(--mono);font-size:.88em}
+code{font-family:var(--mono);font-size:.88em}:not(pre)>code{overflow-wrap:anywhere}
 sup a{font-family:var(--sans);font-size:.72em;color:var(--accent);text-decoration:none;padding:0 .1em}
 a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
 a:focus-visible,.blk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
