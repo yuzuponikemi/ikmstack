@@ -80,7 +80,7 @@ _UP, _LO = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ⁻", "0123456789n−"),
 def e(s):   # escape; Unicode super/subscripts become real ones (the Unicode glyphs are too small to read)
     s = re.sub("[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ⁻]+", lambda m: f"<sup>{m[0].translate(_UP)}</sup>", html.escape(s))
     s = re.sub("[₀₁₂₃₄₅₆₇₈₉ₛ]+", lambda m: f"<sub>{m[0].translate(_LO)}</sub>", s)
-    return re.sub(r"([A-Za-zμ])_(th|int|[A-Z])(?![A-Za-z])", r"\1<sub>\2</sub>", s)
+    return re.sub(r"((?<![A-Za-z])[A-Za-z]|[Α-ω𝟙])_([A-Za-z]{1,6})(?![A-Za-z_])", r"\1<sub>\2</sub>", s)   # one letter with a subscript, not a name_like_this
 
 
 def norm(tex):
@@ -111,6 +111,7 @@ class Words:
         if len(self.w) != len(d["words"]): errs.append("two words share a key")
         for w in d["words"]:
             if w.get("at") and w["at"] not in unit: errs.append(f"{w['k']}: no unit {w['at']}")
+            elif w.get("at") and unit[w["at"]]["kind"] == "cell": errs.append(f"{w['k']}: {w['at']} is a table cell, not a place to jump to")
             if len(w["ex"]) > 130 or len(w.get("here", "")) > 130: errs.append(f"{w['k']}: too long ({len(w['ex'])}, {len(w.get('here', ''))})")
             odd = [x for x in nums(w.get("here", "")) if x not in have]
             if odd: print(f"  look: {w['k']}: number not in the paper {odd}")

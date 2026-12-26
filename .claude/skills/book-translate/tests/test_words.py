@@ -48,3 +48,15 @@ def test_links_are_left_alone(w):
 ])
 def test_symbols(w, tex, want):
     assert keys(w.math(tex, "<math></math>", set())) == want
+
+
+def test_a_table_cell_is_not_a_jump_target(tmp_path):
+    p = tmp_path / "ch01.words.json"
+    p.write_text(json.dumps({"words": [dict(W[0], at="001")], "eqs": {}, "panels": {}}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(SystemExit, match="table cell"):
+        words.Words(str(p), [{"id": "ch01-001", "kind": "cell", "text": "x"}], {})
+
+
+def test_subscripts_in_explanations():
+    assert words.e("f_c と iΩ_ZX") == "f<sub>c</sub> と iΩ<sub>ZX</sub>"
+    assert words.e("snake_case") == "snake_case"
