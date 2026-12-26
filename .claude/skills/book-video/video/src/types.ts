@@ -13,8 +13,13 @@ export type Props = {
 export type IconName = 'clock' | 'team' | 'person' | 'balance' | 'code' | 'cycle' | 'bug' | 'lock' | 'money' | 'bulb' | 'warn' | 'server'
   | 'doc' | 'search' | 'gear' | 'pen' | 'branch' | 'flag' | 'chat' | 'chart' | 'hammer' | 'pot'
   | 'plane' | 'key' | 'heart' | 'book' | 'speed' | 'trash';
+/** 原図の中の場所。左上が 0,0、右下が 1,1 の [x, y, 幅, 高さ]。 */
+export type Box = [number, number, number, number];
 type Base = {from: number; head?: string; headAt?: number};
 type Side = {icon: IconName; label: string; sub?: string; at?: number};
+/** 原子配列の模型の記録(prepare.py が章の sims/<名前>.json から要る所だけ入れる)。 */
+export type SimData = {n: number; m: number; offset: number; pitch: number; load: string; frame: {w: number; h: number; px: number[]};
+  moves: {src: [number, number]; dst: [number, number]; path: [number, number][]; t0: number; t1: number; tr0: number; tr1: number; carried: boolean; lost: boolean}[]};
 /** 板書の図。at などは動画の先頭からの秒(prepare.py が台詞の言葉から求める)。 */
 export type Visual = Base & (
   | {type: 'section'}
@@ -29,5 +34,13 @@ export type Visual = Base & (
   | {type: 'shape'; shape: 'pyramid' | 'inverted' | 'hourglass'; layers: {label: string; at: number}[]; notes?: {text: string; at: number}[]}
   | {type: 'bar'; parts: {label: string; value: number; at: number}[]; unit?: string}
   | {type: 'matrix'; xLabel: string; yLabel: string; items: {label: string; x: number; y: number; at: number}[]; xEnds?: [string, string]; yEnds?: [string, string]}
+  | {type: 'figure'; fig: string; src: string; w: number; h: number; credit?: string; crop?: Box; views?: {crop: Box; at: number}[];
+     marks?: {box: Box; text?: string; side?: 'top' | 'bottom' | 'left' | 'right'; color?: 'red' | 'blue' | 'orange' | 'green'; at: number}[]; labels?: {box: Box; text: string; rot?: number; at?: number}[]}
+  | {type: 'array'; names: [string, string]; phases: {beam: 'none' | 'all' | 'second'; lit: 'none' | 'both' | 'second'; color?: 'purple' | 'green'; text: string; at: number}[]}
+  | {type: 'wave'; rows: {label: string; sub?: string; amp: number; at: number}[]}
+  | {type: 'error'; min: number; max: number; value: number; err: number; unit?: string; valueAt: number; errAt: number; ref?: {value: number; label: string; at: number}; notes?: {text: string; at: number}[]}
+  | {type: 'sim'; sim: string; credit: string; until: number; data: SimData; stages: {show: 'load' | 'image' | 'detect' | 'move' | 'result'; text: string; at: number}[]}
+  | {type: 'tweezer3d'; until: number; names?: [string, string]; stages: {show: 'beam' | 'trap' | 'array' | 'flood' | 'zone' | 'hide' | 'pair' | 'rydberg' | 'blocked'; text?: string; light?: 'purple' | 'green'; lit?: 'none' | 'both' | 'second'; empty?: boolean; at: number}[]}
+  | {type: 'timeline'; items: {year: string; label: string; hot?: boolean; at: number}[]}
   | {type: 'balance'; notes: {text: string; at: number}[]}
 );

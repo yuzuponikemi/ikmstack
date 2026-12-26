@@ -153,3 +153,54 @@ def test_board_types_agree():
     icons = set(re.findall(r"'(\w+)'", (ROOT / "video/src/types.ts").read_text().split("export type IconName =")[1].split(";")[0]))
     listed = set((ROOT / "briefs/board.md").read_text().split("icon: ")[1].split("\n")[0].split())
     assert icons == listed
+
+
+def png(path, w, h):
+    import struct
+    import zlib
+    chunk = lambda k, b: struct.pack(">I", len(b)) + k + b + struct.pack(">I", zlib.crc32(k + b))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff" * w) * h)) + chunk(b"IEND", b""))
+
+
+def test_figure_is_checked_and_prepared(tmp_path):
+    png(tmp_path / "figs/fig1.png", 2000, 1000)
+    v = example()
+    fig = {"type": "figure", "from": v[1]["from"], "head": "原図", "fig": "fig1", "credit": "図1", "crop": [0, 0, 0.5, 0.5],
+           "marks": [{"box": [0.1, 0.1, 0.2, 0.2], "text": "ここ", "at": v[1]["rows"][0]["at"]}], "labels": [{"box": [0, 0, 0.1, 0.1], "text": "軸"}]}
+    v[1] = fig
+    r = board(tmp_path, v)
+    assert r.returncode == 0, r.stdout
+    fig["marks"][0]["box"] = [0.7, 0.7, 0.1, 0.1]          # 見えている範囲の外
+    assert "範囲の外" in board(tmp_path, v).stdout
+    fig["marks"][0]["box"] = [0.9, 0.1, 0.2, 0.2]          # 右端をはみ出す
+    assert "で書く" in board(tmp_path, v).stdout
+    fig["marks"], fig["fig"] = [], "fig9"
+    assert "が無い" in board(tmp_path, v).stdout
+
+
+def test_page_units_keeps_guide_apart(tmp_path):
+    import pytest
+    pytest.importorskip("PIL")
+    png(tmp_path / "images/a.png", 40, 20)
+    (tmp_path / "c.html").write_text("""<body><h1 class="blk">題</h1><div class="g" id="g-1"><div class="g-n"><span class="g-tag">要点</span>短い
+<details><summary>補足</summary><div>一般知識</div></details></div><div class="g-b"><p class="blk"><math><mrow><msup><mrow></mrow><mrow><mn>171</mn></mrow></msup><mi>Yb</mi></mrow></math> の話 [<a href="#x">3</a>]。</p><div class="en">English</div></div></div>
+<figure><img src="images/a.png"><figcaption class="blk">図 1</figcaption></figure><h2 class="blk">参考文献</h2><p class="blk">文献</p></body>""")
+    r = run("page_units.py", tmp_path / "c.html", tmp_path / "out")
+    assert r.returncode == 0, r.stderr
+    u = (tmp_path / "out/units.txt").read_text()
+    assert "[g-1] (guide) 要点 短い" in u and "[g-1-ai1] (guide-ai)" in u and "¹⁷¹Yb の話。" in u and "[fig1] (figure) 図 1" in u
+    assert "English" not in u and "文献" not in u and (tmp_path / "out/figs/grid/fig1.jpg").exists()
+
+
+def test_shift_lines(tmp_path):
+    say = lambda *s: json.dumps({"title": "x", "dialogue": [{"speaker": "Metan", "line": q} for q in s]}, ensure_ascii=False)
+    (tmp_path / "a.json").write_text(say("一", "二", "三"))
+    (tmp_path / "b.json").write_text(say("一", "足した", "二", "三"))
+    (tmp_path / "v.json").write_text(json.dumps([{"type": "big", "from": [1], "textAt": [2, "三"], "text": "x"}]))
+    (tmp_path / "d.json").write_text(json.dumps([{"line": 0, "face": "smile"}, {"line": 1, "face": "point"}, {"line": 2, "face": "normal", "telop": {"text": "え", "at": [2]}}]))
+    r = run("shift_lines.py", *(tmp_path / f"{x}.json" for x in "abvd"))
+    assert r.returncode == 0, r.stderr
+    v, d = json.loads((tmp_path / "v.json").read_text()), json.loads((tmp_path / "d.json").read_text())
+    assert v[0]["from"] == [2] and v[0]["textAt"] == [3, "三"]
+    assert [x["face"] for x in d] == ["smile", "normal", "point", "normal"] and d[3]["telop"]["at"] == [3]
