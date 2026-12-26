@@ -8,7 +8,10 @@ const dir = path.dirname(fileURLToPath(import.meta.url)), out = path.join(dir, '
 const usage = () => { console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter(l => l.startsWith('//')).join('\n')); process.exit(1); };
 if (!['check', 'shots', 'sheet', 'video', 'web'].includes(mode) || (mode == 'shots' && !arg)) usage();
 fs.mkdirSync(out, {recursive: true}); const ff = a => spawn('ffmpeg', ['-y', '-loglevel', 'error', ...a], {stdio: ['pipe', 'inherit', 'inherit']}), wait = p => new Promise((r, j) => p.on('close', c => c ? j(Error('ffmpeg が失敗した')) : r()));
-if (mode == 'web') { const v = arg || name; await wait(ff(['-i', `${out}/${v}.mp4`, '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-preset', 'slow', '-crf', '23', '-c:a', 'copy', '-movflags', '+faststart', `${out}/${v}_web.mp4`])); console.log(`${v}_web.mp4`, (fs.statSync(`${out}/${v}_web.mp4`).size / 1048576).toFixed(1) + 'MB'); process.exit(); }
+if (mode == 'web') {   // ページとチャットに載せられる大きさ(28MB)に収まるまで、圧縮を強める
+  const v = arg || name, f = `${out}/${v}_web.mp4`; let mb;
+  for (const crf of [23, 26, 29, 32]) { await wait(ff(['-i', `${out}/${v}.mp4`, '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-preset', 'slow', '-crf', crf + '', '-c:a', 'copy', '-movflags', '+faststart', f])); mb = fs.statSync(f).size / 1048576; console.log(`${v}_web.mp4`, mb.toFixed(1) + 'MB', '圧縮', crf); if (mb < 28) break; }
+  if (mb >= 28) { console.log('28MB に収まらなかった。動画を短くするか、分ける'); process.exit(1); } process.exit(); }
 if (mode == 'video' && !fs.existsSync(out + '/audio.wav')) { console.error('_generated/audio.wav が無い。先に uv run make_audio.py'); process.exit(1); }
 
 const type = {html: 'text/html', js: 'text/javascript', json: 'application/json'}; let sink;
@@ -18,7 +21,7 @@ const sv = http.createServer((q, r) => {
   r.writeHead(200, {'content-type': (type[f.split('.').pop()] || 'application/octet-stream') + ';charset=utf-8'}); fs.createReadStream(f).pipe(r);
 }).listen(0, '127.0.0.1'); await new Promise(r => sv.on('listening', r));
 const b = await chromium.launch({channel: 'chrome', headless: true, args: [...(process.platform == 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', '--ignore-gpu-blocklist']}), p = await b.newPage({viewport: {width: 1920, height: 1080}}); let errors = 0;
-p.on('console', m => ['error', 'warning'].includes(m.type()) && !m.location().url.endsWith('favicon.ico') && console.log('[page]', m.text().slice(0, 600))); p.on('pageerror', e => { errors++; console.log('[err]', e.stack); });
+p.on('console', m => ['error', 'warning'].includes(m.type()) && !m.location().url.endsWith('favicon.ico') && console.log('[page]', m.text().slice(0, 600))); p.on('pageerror', e => { errors++; console.log('[err]', e.message, e.stack); });
 await p.goto(`http://127.0.0.1:${sv.address().port}/render.html`); await p.waitForFunction('window.ready', null, {timeout: 60000}).catch(() => { console.error('画面を用意できなかった(上のエラーを見る)'); process.exit(1); });
 const D = await p.evaluate('D'); console.log('GPU', await p.evaluate('gpu'), '長さ', D);
 const t0 = Date.now(), sec = () => ((Date.now() - t0) / 1000).toFixed(0) + '秒';

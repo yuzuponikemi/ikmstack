@@ -108,6 +108,17 @@ export function beam(parent, p0, p1, r0, r1, color, k = 1) {
   return {o: m, set(on, rev = 1, t = 0) { m.visible = on > .003; const u = m.material.uniforms; u.k.value = k * on; u.rev.value = rev; u.t.value = t; }};
 }
 
+/** 信号の流れるケーブル。set({flow: 流れ続ける粒の明るさ, head: 1発のパルスの位置 0..1, k: その明るさ, dir: -1 で逆向き, t})
+ *  mat に別のケーブルの .mat を渡すと、同じ動きを共有する */
+export function cable(parent, pts, r, color, {base = 0x14171a, seg = 90, width = .05, per = 14, mat} = {}) {
+  const cu = new THREE.CatmullRomCurve3(pts.map(p => V(...p)), false, 'catmullrom', .3), c = x => ({value: new THREE.Color(x)});
+  const m = mat ?? new THREE.ShaderMaterial({uniforms: {c: c(color), b: c(base), t: {value: 0}, k: {value: 0}, L: {value: cu.getLength() / per}, h: {value: 0}, hk: {value: 0}, w: {value: width}, dir: {value: 1}},
+    vertexShader: `varying float s;varying vec3 n;void main(){s=uv.x;n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `uniform vec3 c,b;uniform float t,k,L,h,hk,w,dir;varying float s;varying vec3 n;void main(){float u=dir>0.?s:1.-s;float p=pow(smoothstep(.72,1.,fract(u*L-t*.8)),2.)*k+exp(-pow((u-h)/w,2.))*hk;float l=.35+.65*max(0.,normalize(n).y*.6+normalize(n).z*.4);gl_FragColor=vec4(b*l+c*p*2.2,1.);}`});
+  const o = add(parent, new THREE.TubeGeometry(cu, seg, r, 8), m);
+  return {o, mat: m, curve: cu, set({flow = 0, head = 0, k = 0, dir = 1, t = 0}) { const u = m.uniforms; u.k.value = flow; u.h.value = head; u.hk.value = k; u.dir.value = dir; u.t.value = t; }};
+}
+
 /* ---------- 描画 ---------- */
 /** scenes: {名前: {S: THREE.Scene, update(state, t), env?: 周りの明るさ, bloom?: にじみ}} */
 export function makeStage(canvas, scenes, {capture = false, exposure = 1.05} = {}) {
