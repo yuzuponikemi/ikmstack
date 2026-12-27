@@ -11,6 +11,9 @@ accepted only when the first author, the year and the volume or page all agree w
 data/refs.manual.json {unit id: "doi:…" or "arxiv:…"} adds ids found by hand; they pass the same match test.
 Abstracts come from Semantic Scholar, OpenAlex, arXiv, Crossref, PubMed, in that order; none is ever written by hand
 or from memory. An entry whose record does not match its text (first author / title) is dropped with a reason.
+A work without a DOI or arXiv id (thesis, book) can be filled in refs.src.json by hand from a page that was read:
+"title", "abstract", "source", "url" (and no "why"). "blurb" may be a label ("本の紹介文") instead of true;
+"note" replaces the "not found" sentence of the popup (e.g. a textbook has no abstract).
 Only bibliographic data is sent out. refs.* stay in data/ (abstracts are under the publishers' copyright)."""
 import collections, glob, html, json, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
@@ -243,9 +246,9 @@ def popups():
     for k, r in src.items():
         t = ja.get(k)
         for u in r["units"]:
-            out[u] = {"none": True} if not t else {
-                "title_ja": t["title_ja"], "ja": t["ja"], "title": r["title"], "en": r["abstract"], "source": r["source"], "blurb": bool(r.get("blurb")),
-                "url": f"https://doi.org/{r['doi']}" if r["doi"] else f"https://arxiv.org/abs/{r['arxiv']}"}
+            out[u] = {"none": r.get("note") or True} if not t else {
+                "title_ja": t["title_ja"], "ja": t["ja"], "title": r["title"], "en": r["abstract"], "source": r["source"], "blurb": r.get("blurb") or False,
+                "url": r.get("url") or (f"https://doi.org/{r['doi']}" if r["doi"] else f"https://arxiv.org/abs/{r['arxiv']}")}
     return out
 
 
@@ -261,10 +264,11 @@ a.abs-b{font-family:var(--sans);font-size:.74rem;white-space:nowrap;border:1px s
 
 
 def popup_html(c, entry, inline):
-    e = f'<div class="rf-e">{inline(entry)}</div>'
-    if c.get("none"): return {"ja": e + '<div class="rf-s">この文献の要旨は見つかりませんでした。</div>', "en": ""}
-    what = "掲載誌の短い紹介文(要旨は見つからず)" if c["blurb"] else "要旨"
-    esc = html.escape
+    e, esc = f'<div class="rf-e">{inline(entry)}</div>', html.escape
+    if c.get("none"):
+        why = c["none"] if isinstance(c["none"], str) else "この文献の要旨は見つかりませんでした。"
+        return {"ja": e + f'<div class="rf-s">{esc(why)}</div>', "en": ""}
+    what = esc(c["blurb"]) if isinstance(c["blurb"], str) else "掲載誌の短い紹介文(要旨は見つからず)" if c["blurb"] else "要旨"
     def tidy(s):                                     # APS TeX: spacing rules and mode switches
         s = re.sub(r"\\phantom\{\\rule\{[^}]*\}\{[^}]*\}\}", r"\\ ", s)
         s = re.sub(r"\\ifmmode\s*(.*?)\\else.*?\\fi(?:\{\})?", r"\1 ", s)
