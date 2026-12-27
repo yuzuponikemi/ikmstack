@@ -206,6 +206,25 @@ def resolve(href: str):
     return url or f"{page}.html", True, peek
 
 
+def cite_ranges(page):
+    """[20]–[27]: only the two ends are links in the text. Give both the list of the works between them
+    (data-range), so that the popup can offer them all."""
+    A = r'<a href="([^"#]*)#[^"]*" class="in" data-peek="([^"]+)">(\d+)</a>'
+    def one(m):
+        p1, _, n1, sep, p2, _, n2 = m.groups(); n1, n2 = int(n1), int(n2)
+        name = p1[:-5] if p1 else LINKS["cur"]
+        byno = {}
+        for an, t in LINKS["anchors"].get(name, {}).items():
+            k = re.match(r"\[(\d+)\]", t.get("ja") or "") if an.startswith("ref-") else None
+            if k: byno[int(k[1])] = t
+        if p1 != p2 or not 1 < n2 - n1 < 40 or any(i not in byno for i in range(n1, n2 + 1)): return m[0]
+        for i in range(n1, n2 + 1): PEEKS.setdefault(byno[i]["id"], (byno[i]["ja"], byno[i].get("en", "")))
+        r = f' data-range="{p1} ' + " ".join(f"{i}={byno[i]['id']}" for i in range(n1, n2 + 1)) + '"'
+        a1, a2 = m[0][:m.start(4) - m.start()], m[0][m.end(4) - m.start():]
+        return a1.replace(' class="in"', ' class="in"' + r, 1) + sep + a2.replace(' class="in"', ' class="in"' + r, 1)
+    return re.sub(A + r"(\]?\s*[–—-]\s*\[?)" + A, one, page) if LINKS else page
+
+
 def _link(m):
     text, (url, internal, peek) = m.group(1), resolve(m.group(2))
     if url is None:
@@ -461,7 +480,12 @@ document.addEventListener('click',e=>{
   if(a.classList.contains('fn')){const n=document.getElementById(href.slice(1));
     if(n){const c=n.querySelector('.blk').cloneNode(true);c.querySelectorAll('.back').forEach(x=>x.remove());
       const en=n.querySelector('.en');peek(c.innerHTML,en?en.innerHTML:'',href);return}}
-  if(a.dataset.peek&&PEEK[a.dataset.peek]){const d=PEEK[a.dataset.peek];peek(d.ja,d.en,href);return}
+  if(a.dataset.peek&&PEEK[a.dataset.peek]){const d=PEEK[a.dataset.peek],rg=a.dataset.range;peek(d.ja,d.en,href);
+    if(rg){const [pg,...L]=rg.split(' '),q=document.createElement('div');q.className='pk-rg';q.append('まとめて引用');   // pg is '' on this very page
+      for(const x of L){const [n,u]=x.split('='),b=document.createElement('a');b.className='in';b.href=pg+'#'+u;b.dataset.peek=u;b.dataset.range=rg;b.textContent=n;
+        if(u===a.dataset.peek)b.setAttribute('aria-current','true');q.append(b)}
+      sh.querySelector('.pk-ja').prepend(q)}
+    return}
   closePeek();go(href);
 },true);
 sh.querySelector('.pk-x').addEventListener('click',closePeek);
@@ -483,6 +507,10 @@ showBack();
         side_css, side_btn = sb.CSS, '<button type="button" class="side-btn" aria-label="目次を開く">☰ 目次</button>'
         js = js.replace("</script>", sb.JS + "</script>")
     if cites: side_css += refs_mod.CSS
+    body = [cite_ranges(b) for b in body]
+    side_css += (".peek .pk-rg{font-family:var(--sans);font-size:.76rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin-bottom:.6rem}"
+                 ".peek .pk-rg a{border:1px solid var(--rule);border-radius:5px;padding:.15rem .5rem;text-decoration:none}"
+                 ".peek .pk-rg a[aria-current]{background:var(--rule);font-weight:700}")
     if words: side_css += words_mod.CSS
     if guide: side_css += guide_mod.CSS; js = js.replace("</script>", guide_mod.JS + "</script>")
     if words: js = js.replace("</script>", words_mod.JS + "</script>")
