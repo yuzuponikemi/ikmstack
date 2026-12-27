@@ -263,8 +263,16 @@ a.abs-b{font-family:var(--sans);font-size:.74rem;white-space:nowrap;border:1px s
 """
 
 
+def short_authors(entry):
+    """a collaboration's hundred names fill the whole popup: keep three (the reference list keeps them all)"""
+    m = re.match(r"(\[\d+\] )(.{300,}?)( \[[^\]]{8,}\]\()", entry)
+    if not m: return entry
+    names = [x for x in re.split(r",\s*(?:and )?|\s+and\s+", m[2].rstrip(".")) if x]
+    return f"{m[1]}{', '.join(names[:3])}, …(著者 {len(names)}名).{entry[m.start(3):]}" if len(names) > 12 else entry
+
+
 def popup_html(c, entry, inline):
-    e, esc = f'<div class="rf-e">{inline(entry)}</div>', html.escape
+    e, esc = f'<div class="rf-e">{inline(short_authors(entry))}</div>', html.escape
     if c.get("none"):
         why = c["none"] if isinstance(c["none"], str) else "この文献の要旨は見つかりませんでした。"
         return {"ja": e + f'<div class="rf-s">{esc(why)}</div>', "en": ""}

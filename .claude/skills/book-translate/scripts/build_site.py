@@ -70,7 +70,7 @@ if LK:
         for u in load(f"data/{c}.src.jsonl"):
             ja = tr.get(u["id"], u["text"])
             tid = f"fn{u['footnote']}" if u["kind"] == "footnote" and u.get("footnote") else u["id"]
-            short = u["kind"] in ("para", "item", "footnote") and len(ja) < 800
+            short = u["kind"] in ("para", "item", "footnote") and (len(ja) < 800 or any(x.startswith("ref-") for x in u.get("anchors") or []))
             for an in u.get("anchors", []):
                 m.setdefault(an, {"id": tid, "ja": ja if short else None, "en": u["text"] if short else None})
     lk = {"base": LK.get("base", ""), "pages": {p.rstrip("/"): c for c, p in LK.get("paths", {}).items()}, "anchors": anchors}
