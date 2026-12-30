@@ -32,6 +32,9 @@ E091(SWE book 全28ページ、約20万語)で作った手順。2冊目は PDF �
      LaTeX の代わりに、節・図・表・式の番号を振り、`\ref` を番号のリンクにする。コードは `\lstinputlisting` のファイルから入れる。
      数式は TeX のまま残し(文中は `` `$…$` ``、別行立ては `$$…$$` の単位)、ページでは `texmath.py` が MathML にする(要 `pip install latex2mathml`。読めない式はコードのまま)。
      本独自のマクロ(`\VHLS` など)は `macros.json` に書く。変換後に、原稿の `\caption` と説明文の数、囲み(aside・exercise)の数を章ごとに突き合わせる。
+     付録(`\appendix` の後の章)は `--appendix appa appb …` で A・B… の番号になる。
+     TeX で組める原稿なら、`tectonic`(1ファイルの実行ファイル)で本全体を組み、`book.aux` のラベルの番号と `data/src/labels.json` を突き合わせる。
+     `\import{…}{x.pdf_tex}`(PDF に LaTeX の文字を重ねる図)や TikZ の図は、図だけを `standalone` で組んで PNG にしてから渡す(例: E091 の `scripts/robots/prep.py`)。
      pandoc が読むテキストは `data/src/_tex/` に残る(変換が落ちたときに見る)。
    - **論文**(arXiv の LaTeX 原稿。REVTeX で確認)なら、何本かを1冊にまとめられる(1本=1章、補足資料は `sm02` のような別ページ)。
      原稿は `https://arxiv.org/e-print/<id>`、版とライセンスは abs のページで確かめる(標準の nonexclusive-distrib は著者の著作権のまま。自分専用に限る)。
