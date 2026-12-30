@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import io
 import json
 import shutil
 import subprocess
@@ -27,7 +28,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
-ENGINE = "http://localhost:50021"
+ENGINE = "http://127.0.0.1:50021"  # "localhost" waits 2 s per request on Windows (IPv6 first)
 SILENCE_SECTION_MS = 1500  # 区切り
 BACKCHANNEL_CHARS = 10     # この字数以下の行を相づちとみなし、前後の間を短くする
 SILENCE_BACKCHANNEL_MS = 100
@@ -158,17 +159,14 @@ def main() -> int:
             print(f"声の割り当てが無い話者: {sp}", file=sys.stderr)
             return 1
         wav, mouth = synth_line(spoken(it), voices[sp], a.speed, a.intonation)
-        with tempfile.NamedTemporaryFile(suffix=".wav") as tf:
-            tf.write(wav)
-            tf.flush()
-            with wave.open(tf.name) as w:
-                p = (w.getnchannels(), w.getsampwidth(), w.getframerate())
-                if params is None:
-                    params = p
-                elif p != params:
-                    print(f"形式の違う wav: {p} != {params}", file=sys.stderr)
-                    return 1
-                data = w.readframes(w.getnframes())
+        with wave.open(io.BytesIO(wav)) as w:   # in memory: Windows cannot reopen a NamedTemporaryFile
+            p = (w.getnchannels(), w.getsampwidth(), w.getframerate())
+            if params is None:
+                params = p
+            elif p != params:
+                print(f"形式の違う wav: {p} != {params}", file=sys.stderr)
+                return 1
+            data = w.readframes(w.getnframes())
         if prev is not None:
             short = min(len(it["line"]), len(prev_line)) <= BACKCHANNEL_CHARS
             ms = SILENCE_BACKCHANNEL_MS if short else SILENCE_NATURAL_MS
