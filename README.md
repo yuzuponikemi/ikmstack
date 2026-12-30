@@ -107,6 +107,7 @@ INDEX/図リンクの pre-commit フックはそのまま動く。
 <!-- policy:kb-promotion@d1b964ea -->
 | `/exp-deck` | レポートから共有用スライド（.pptx）を生成 |
 | `/exp-artifact` | レポートを読み物 HTML 記事にして Artifact で公開（リンクで渡す） |
+| `/artifact-relay` | このセッションに Artifact ツールが無いとき、使えるローカルセッションに公開だけを頼む |
 | `/exp-blog` | 実験を公開ブログ（homupe）の記事にして main に公開（公開可否の判定と数値照合つき） |
 | `/regen-outputs` | 図・自動レポートをローカル再生成（図は git に入れない） |
 | `/report-checksum` | レポート1本の数値と図の計算過程を独立再計算で検算（左右2ペイン HTML） |
