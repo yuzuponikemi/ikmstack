@@ -4,6 +4,7 @@ chapter files that segment.py reads. No TeX install is needed: pandoc (pypandoc_
 this script does what LaTeX would have done around it.
 Usage: python -I -X utf8 latex2htmlbook.py <repo dir> <out dir> --chapters pr01=preface ch01=intro ch02=fir ... [--unnumbered pr01 ...]
        (<page>=<file>: the page name; build_site.py numbers pages named chNN)
+       [--appendix appa appb ...]  pages numbered A, B, … (\\appendix chapters)
        [--bib all.bib] [--glossary glossary.tex] [--macros macros.json]
        [--paper [--supplement sm02=ch02 ...]]  chapters are papers prepared by paper2chapter.py: REVTeX numbering
        (sections I, II, A; appendices A, B with equations (A1); figures 1, 2; tables I, II; all per paper), no
@@ -29,6 +30,7 @@ ap.add_argument("repo"); ap.add_argument("out")
 ap.add_argument("--chapters", nargs="+", required=True)
 ap.add_argument("--unnumbered", nargs="*", default=[])
 ap.add_argument("--bib"); ap.add_argument("--glossary"); ap.add_argument("--macros")
+ap.add_argument("--appendix", nargs="*", default=[], help="pages numbered A, B, … (figures A.1, sections A.1) instead of 1, 2, …")
 ap.add_argument("--paper", action="store_true"); ap.add_argument("--supplement", nargs="*", default=[])
 A = ap.parse_args()
 R = A.repo
@@ -184,12 +186,14 @@ def sec_no(sec, lvl, cno, app):
 # ---------- pass 1: per chapter text, numbering and labels
 LABELS = {}            # label -> {"page", "no", "kind"}
 TEXT = {}
-cno = 0
+nch = 0                # chapters numbered so far; cno is the number shown ("3", or "A" in an appendix)
+cno = ""
 FILE = {}            # page name -> .tex file ("ch02=fir" names the page of fir.tex ch02)
 for item in A.chapters:
     page, _, f = item.partition("=")
     FILE[page] = f or page
 A.chapters = list(FILE)
+A.appendix = [next((p for p, f in FILE.items() if u in (p, f)), u) for u in A.appendix]
 A.unnumbered = [next((p for p, f in FILE.items() if u in (p, f)), u) for u in A.unnumbered]
 for ch in A.chapters:
     t = open(f"{R}/{FILE[ch]}.tex", encoding="utf-8").read()
@@ -229,18 +233,33 @@ for ch in A.chapters:
         inner = [p for p in parts if "\\caption" in p]
         return "\n".join("\\begin{figure}" + p + "\\end{figure}" for p in inner)
     t = re.sub(r"\\begin\{figure\}.*?\\end\{figure\}", split_fig, t, flags=re.S)
+    # a \\label written inside the caption goes right after it
+    LAB = r"\\label\s*\{[^}]*\}"
+    t = sub_cmd(t, "caption", lambda a, o: "\\caption{" + re.sub(LAB, "", a[0]).strip() + "}" + "".join(re.findall(LAB, a[0])))
     numbered = ch not in A.unnumbered
     if numbered:
-        cno += 1
+        if ch in A.appendix: cno = chr(65 + A.appendix.index(ch))
+        else: nch += 1; cno = str(nch)
     sec = [0, 0, 0]; fig = tab = eq = 0; app = ""; in_app = False
     out, i, env = [], 0, []
     # align: LaTeX numbers each line without \nonumber; the page shows one tag for the block ("3.3" or "3.3–3.4")
     def align_count(m):
         body = m.group(1)
-        lines = [l for l in re.split(r"\\\\", body) if l.strip()]
+        flat = body                       # rows of a matrix inside the block are not lines of the block
+        while True:
+            f = re.sub(r"\\begin\{(\w+\*?)\}(?:(?!\\begin\{).)*?\\end\{\1\}", lambda x: "\\nonumber" if re.search(r"\\(nonumber|notag)\b", x.group(0)) else "M", flat, flags=re.S)
+            if f == flat: break
+            flat = f
+        lines = [l for l in re.split(r"\\\\", flat) if l.strip()]
         k = sum(1 for l in lines if not re.search(r"\\(nonumber|notag)\b", l))
         body = re.sub(r"\\(nonumber|notag)\b", "", body)
         return f"\\begin{{align}}ALIGNLINES{k}X{body}\\end{{align}}"
+    # an equation with \nonumber takes no number
+    t = re.sub(r"\\begin\{equation\}((?:(?!\\end\{equation\}).)*?)\\end\{equation\}", lambda m: m.group(0) if not re.search(r"\\(nonumber|notag)\b", m.group(1))
+               else "\\begin{equation*}" + re.sub(r"\\(nonumber|notag)\b", "", m.group(1)) + "\\end{equation*}", t, flags=re.S)
+    # eqnarray is numbered line by line too; its "&=&" columns become align's "&="
+    t = re.sub(r"\\begin\{eqnarray(\*?)\}(.*?)\\end\{eqnarray\1\}",
+               lambda m: f"\\begin{{align{m.group(1)}}}" + re.sub(r"&\s*(=|\\approx|\\propto|\\equiv|\\leq?|\\geq?|<|>|\+|-)\s*&", r"&\1 ", m.group(2)) + f"\\end{{align{m.group(1)}}}", t, flags=re.S)
     t = re.sub(r"\\begin\{align\}(.*?)\\end\{align\}", align_count, t, flags=re.S)
     tok = re.compile(r"\\(chapter|section|subsection|subsubsection)(\*?)\s*\{|(?P<app>\\appendix)\b|\\begin\{(figure|table|equation|align)(\*?)\}(?:ALIGNLINES(\d+)X)?|"
                      r"\\end\{(figure|table|equation|align)\*?\}|\\caption\s*\{|\\label\s*\{")
@@ -422,7 +441,8 @@ if A.bib:
             cited |= {k.strip() for k in m.group(1).split(",")}
     b = open(f"{R}/{A.bib}", encoding="utf-8", errors="replace").read()
     out = []
-    for chunk in re.split(r"\n[ \t]*(?=@)", "\n" + b):
+    # BibTeX knows no comments: an entry behind a "%" still counts
+    for chunk in re.split(r"\n[ \t%]*(?=@)", "\n" + b):
         m = re.match(r"@(\w+)\s*[({]\s*([^,\s]+)\s*,", chunk)
         if not m or m.group(1).lower() in ("string", "comment", "preamble"):
             if m and m.group(1).lower() == "string": out.append(chunk.strip())

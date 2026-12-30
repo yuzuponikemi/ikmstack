@@ -10,10 +10,10 @@ except ImportError:          # no converter: formulas stay as TeX code
     _convert = None
 
 # commands latex2mathml lacks, rewritten to ones it has
-_FIX = [(r"\\text\{--\}", "–"), (r"\\displaystyle\b", ""), (r"\\limits\b", ""), (r"\\mathbb\{1\}", r"\\mathbb{I}"),
+_FIX = [(r"\\text\{--\}", "–"), (r"\\displaystyle\b", ""), (r"\\(?:nonumber|notag)\b", ""), (r"\\arg\b", r"\\mathrm{arg}\\,"), (r"\\limits\b", ""), (r"\\mathbb\{1\}", r"\\mathbb{I}"),
         (r"\\lvert\b", "|"), (r"\\rvert\b", "|"), (r"\\text\{([^}]*)\}", r"\\mathrm{\1}"),
         (r"\\operatorname\{([^}]*)\}", r"\\mathrm{\1}"), (r"\\mbox\{([^}]*)\}", r"\\mathrm{\1}"),
-        (r"\\texttt\{([^}]*)\}", r"\\mathtt{\1}"), (r"\\allowbreak\b", ""), (r"~", r"\\ "),
+        (r"\\texttt\{([^}]*)\}", r"\\mathtt{\1}"), (r"\\allowbreak\b", ""), (r"\\enskip\b", r"\\ "), (r"~", r"\\ "),
         (r"\\mathrm\{([A-Za-z])\}", r"\\text{\1}")]      # a single \mathrm letter would come out italic
 
 
