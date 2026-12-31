@@ -17,6 +17,7 @@ import argparse
 import http.client
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -90,7 +91,8 @@ def spoken(item: dict) -> str:
     t = item.get("yomi", item["line"])
     for k, v in sorted(SPOKEN.items(), key=lambda x: -len(x[0])):
         t = t.replace(f" {k} ", v).replace(f"{k} ", v).replace(f" {k}", v).replace(k, v)
-    return t
+    # 「4分の1」は時間の「分」と取られて「ヨンプンノイチ」と読まれる
+    return re.sub(r"(?<=[0-9０-９十百千万億兆])分の(?=[0-9０-９一二三四五六七八九十])", "ぶんの", t)
 
 
 def synth_line(text: str, speaker: int, speed: float, intonation: float) -> tuple[bytes, list]:

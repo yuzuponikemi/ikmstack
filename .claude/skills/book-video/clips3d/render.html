@@ -1,7 +1,9 @@
 <!DOCTYPE html><html lang="ja"><meta charset="utf-8"><style>body{margin:0;background:#000}</style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <canvas id="o"></canvas><script type="module">
-import {createStage} from './stage.js';import {SHOTS} from './director.js';import {overlay, KEEP} from './clip.js';
+import {overlay, KEEP} from './clip.js';
+// ?m=c05d なら ch/c05d.js の SHOTS(と、あれば createStage)を使う。無ければ director.js と stage.js
+const m = new URLSearchParams(location.search).get('m'), mod = await import(m ? `./ch/${m}.js` : './director.js'), {SHOTS} = mod, createStage = mod.createStage ?? (await import('./stage.js')).createStage;
 const W = 1920, H = 1080, UP = 135; // 下の字幕の帯(270px)を避けて、絵の中心を上へずらす
 const gl = document.createElement('canvas'), st = createStage(gl, {capture: true}); st.size(W, H, 1); st.cam.setViewOffset(W, H, 0, UP, W, H);
 const o = document.getElementById('o'); o.width = W; o.height = H; const c = o.getContext('2d'), ov = Object.assign(document.createElement('canvas'), {width: W, height: H}), oc = ov.getContext('2d'); let s;

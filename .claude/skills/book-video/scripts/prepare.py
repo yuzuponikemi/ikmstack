@@ -83,7 +83,7 @@ for v in visuals:
         dst = pub / "figs" / Path(a.out).stem / src.name
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dst)
-        v["src"] = str(dst.relative_to(pub))
+        v["src"] = dst.relative_to(pub).as_posix()
         v["w"], v["h"] = struct.unpack(">II", src.read_bytes()[16:24])
 # 動きのある図は、いつまで出ているかを知る必要がある
 for v, nxt in zip(visuals, [*visuals[1:], None]):

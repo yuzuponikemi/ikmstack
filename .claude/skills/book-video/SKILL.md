@@ -1,6 +1,6 @@
 ---
 name: book-video
-description: Turn a chapter of a (translated) technical book into a ~20-minute Japanese explainer video in the "Zundamon x Shikoku Metan" style — two-character dialogue voiced by local VOICEVOX, lip-synced character art, subtitles, a board whose diagrams appear on cue, expressions, sound effects and music, rendered with Remotion. Pipeline from E093 — chapter units → dialogue script (Opus) → fact check → reading check (kana) → voice → board diagrams + direction (Opus) → fact check → one-command render → visual inspection of every diagram. Takes book-translate output directly. For the requester's own viewing unless the source licence allows more. Use when "この章を動画にして", "ずんだもんの解説動画にして", "本を耳で/動画で消化したい", "第N章の動画を作って", "ポッドキャストにして", "turn this book chapter into a video", "Zundamon explainer".
+description: Turn a chapter of a (translated) technical book into a ~20-minute Japanese explainer video in the "Zundamon x Shikoku Metan" style — two-character dialogue voiced by local VOICEVOX, lip-synced character art, subtitles, a board whose diagrams appear on cue, expressions, sound effects and music, rendered with Remotion. Pipeline from E093 — chapter units → dialogue script (Opus) → fact check → reading check (kana) → voice → board diagrams + direction (Opus) → fact check → one-command render → visual inspection of every diagram. Takes book-translate output directly. Also makes all-3D 8-10 minute videos for the chapters of a course-build course and puts them on the chapter pages with scene buttons. For the requester's own viewing unless the source licence allows more. Use when "この章を動画にして", "ずんだもんの解説動画にして", "本を耳で/動画で消化したい", "第N章の動画を作って", "ポッドキャストにして", "turn this book chapter into a video", "Zundamon explainer", "コースの各章に動画を付けて", "add a video to each course chapter".
 ---
 
 # book-video — 本の章を、ずんだもん×四国めたんの解説動画にする
@@ -44,7 +44,10 @@ E093(SWE book)で作った手順。書く担当と照合する担当を分け、
 指摘を当てる: `python3 $S/apply_fixes.py {script|yomi|visuals} <対象の JSON> <指摘の JSONL>`。**当てる前に指摘を読み**、原文と合わないものは外す。図の照合で台詞の誤りが見つかったら、台本を直し、その行の読みを確かめて音声から作り直す(行が増減しなければ、図と演出はそのまま使える。行を足したら `python3 $S/shift_lines.py 前の台本 新しい台本 visuals.json direction.json` で番号をずらし、足した行の図だけ作る)。
 台本を直したら、もう一度 `chapter.py script` を通す(行がずれるので、読みの点検は台本の直しがすべて済んでから)。
 
-複数の章を続けて作るときは、段2〜4と段6〜7を章どうしで並行し、**音声と書き出しは、章をまたいでも1つずつ回す**(重ねると、それぞれ2〜3倍かかる)。
+複数の章を続けて作るときは、段2〜4と段6〜7を章どうしで並行し、**音声と書き出しは、章をまたいでも1つずつ回す**(重ねると、それぞれ2〜3倍かかり、メモリが足りなくなると全部止められる)。
+書き出しは `chapter.py all <ch> <ch> …` をバックグラウンドで1本だけ動かす。古い所だけを章ごとに clips → build → web と進め、止まっても同じ命令で続きから回る。
+同じ PC で別の書き出しが動いていれば始まらない。止められた後に子プロセス(node・ffmpeg)が残っていれば、番号を出して止まる。**中身を確かめ、自分のものだけを止める**(ほかのセッションの書き出しかもしれない)。
+書き出しの途中で、その道具や場面のファイルを直さない。メモリの少ない PC では `book.json` に `"concurrency": 4` を書く。
 
 ### 図のある材料(論文など)
 
@@ -65,6 +68,20 @@ E093(SWE book)で作った手順。書く担当と照合する担当を分け、
 3. 段2の依頼文に、一覧と `BR/clips3d.md` を足す。前の版の動画があるなら、3Dにする所だけ台本を直し、`shift_lines.py` で図の番号をずらす。
 4. 音声ができたら `visuals.json` に `clip3d` を書き、`stage.js`(形)と `director.js`(場面)を作る。`chapter.py clips <ch> --shots [--only 場面]` で1.2秒おきの静止画 `clips_check/<場面>.jpg` と、名札の検査(重なり・2人との重なり・画面の外)、照合用の `clips.txt` ができる。**全部の一覧を見る**。名札の指す相手が合っているかは検査では分からない。
 5. 別のエージェントに照合させ(`BR/clips3d.md`「照合」)、直してから `chapter.py clips <ch>` で書き出す(12場面・約4分30秒ぶんで、M3 Max で約2分半)。そのあと段8(3Dを含む23分の動画で約13分)。台詞や音声を直したら3Dも書き出し直す(時刻がずれたままだと `build` が止まる)。
+
+### 学習コースの章の動画
+
+`/course-build` の章を、全編3Dの 8〜10分の動画にして、章のページの先頭に載せる(量子計算のコースの10章で作った手順)。板書は使わない。
+
+1. 作業フォルダは、コースの `video/`。`book.json` に `"viz3d": "viz3d"`、`"chars": "2700-3500"`、`"crf": 20`、`"web": {"dir": "../media", "mb": 15}`、`title` にコースの名前。`setup` の後、`assets/course_example/` を1章分の `chapters/ex01/`(と `viz3d/ch/ex01.js`)に写して、最後まで通るかを先に見る。
+2. **1章だけ先に作り、依頼者に見てもらう。** そのあと残りの章を、章ごとの担当で並行して書く。依頼文には `BR/course.md`、全章共通の約束(記号・向き・色)、手本の章を書く。
+3. 段2〜4: `script.txt`・`units.txt`・`scenes.md` → `chapter.py script <章>` → 別の担当が照合。直すのは `script.json` でなく `script.txt`(照合の指摘も手で当てる。`apply_fixes.py` は使わない)。
+4. `chapter.py voice <章>` → `cues.py` と `viz3d/ch/<章>.js` → `chapter.py clips <章> --shots` → 別の担当が画面と台詞を照合。字が2人に隠れそうなら `check_corners.py … --over` で重ねて見る。
+5. `chapter.py all <章> …`(8〜10分の1章で、RTX 3070 の PC では 40〜45分)→ `sheet_01.jpg` を見る。
+6. `<章>/page.json`(場面ごとの言葉と、本文の見出しの id。例は `assets/course_example/`)を書き、`chapter.py page <章>`。ページを開き、ボタンを全部押して確かめてから公開する。
+
+費やす手間の目安: 10章のコースで、画面の照合の「必ず直す」が1章あたり2〜10件あった。照合を省かない。
+公開ページに載せる動画は、1本を分けずに1ファイルにする(分けると、再生バーに1本分の長さしか出ず、短い動画に見える)。
 
 ## 2. 目視の点検(段9)
 

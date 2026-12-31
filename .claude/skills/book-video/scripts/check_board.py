@@ -28,6 +28,7 @@ KEYS = {"section": {}, "compare": {"left", "right", "op"}, "cards": {"items"}, "
         "array": {"names", "phases"}, "wave": {"rows"}, "timeline": {"items"}, "sim": {"sim", "stages", "credit"}, "tweezer3d": {"stages"}, "plot": {"sim", "stages", "credit"}, "layers3d": {"stages"}, "cavity": {"stages"}, "clip3d": {"clip", "cues"}, "error": {"min", "max", "value", "err", "valueAt", "errAt"}}
 LIMIT = {"rows": 4, "items": 6, "steps": 4, "series": 3, "notes": 3, "layers": 4, "parts": 4, "phases": 3, "marks": 5, "views": 4, "stages": 5, "labels": 10}
 SHOWS = {"layers3d": {"stack", "focus", "all", "gradient", "select", "shelve"}, "cavity": {"rough", "filter", "single", "ring"}}
+ALL3D = all(v.get("type") == "clip3d" for v in V)   # 全編3D(コースの章): 1場面の中でカメラと物が動き続けるので長くてよく、板書の代わりに表情で変化をつける
 bad = []
 
 
@@ -115,7 +116,7 @@ for i, v in enumerate(V):
         continue
     if nxt <= s:
         bad.append(f"{w}: 次の図より後に始まる")
-    elif nxt - s > (60 if v["type"] == "clip3d" else 28):
+    elif nxt - s > (75 if ALL3D else 60 if v["type"] == "clip3d" else 28):
         bad.append(f"{w}: {nxt - s:.0f}秒も同じ図のまま")
     elif nxt - s < {"section": 1.5, "big": 3}.get(v["type"], 5.5):
         bad.append(f"{w}: {nxt - s:.1f}秒しか出ない")
@@ -180,7 +181,7 @@ for i, v in enumerate(V):
         bad.append(f"{w}: 知らない icon {v['icon']}")
     if v["type"] == "big" and (width(v.get("text", "")) > 14.5 or width(v.get("sub", "")) > 22):
         bad.append(f"{w}: big の text は14字、sub は1行22字まで")
-    if i > 1 and v["type"] != "figure" and v["type"] == V[i - 1]["type"] == V[i - 2]["type"]:
+    if i > 1 and v["type"] not in ("figure", "clip3d") and v["type"] == V[i - 1]["type"] == V[i - 2]["type"]:
         bad.append(f"{w}: {v['type']} が3枚続く")
 for n in sec_first:
     if not any(v["type"] == "section" and v["from"][0] == n for v in V):
@@ -216,7 +217,7 @@ for d in D:
             last[k] = t
 normal = sum(d.get("face", "normal") == "normal" for d in D) / max(1, len(D))
 shock = sum(d.get("face") == "shock" for d in D)
-if normal < 0.3:
+if normal < 0.3 and not ALL3D:
     bad.append(f"normal の表情が {normal:.0%}(3割以上)")
 if shock > 5:
     bad.append(f"shock が {shock} 回(5回まで)")

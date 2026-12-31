@@ -9,7 +9,7 @@ export const path = K => t => { let i = 0; while (i < K.length - 2 && t > K[i + 
   const m = k => a[k].map((_, j) => f(g[k][j], a[k][j], b[k][j], h[k][j])); return {p: m(1), g: m(2), fov: f(g[3], a[3], b[3], h[3])}; };
 // 名札を置けない所 [左, 上, 幅, 高さ]: 隅に小さくした2人。下の字幕の帯は y=810 から
 export const KEEP = [['めたん', 0, 625, 310, 185], ['ずんだもん', 1610, 635, 310, 175]];
-const F = (w, s) => `${w} ${s}px "Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif`;
+const F = (w, s) => `${w} ${s}px "BIZ UDPGothic","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif`;
 // s = {title, note(t), cuts: [場面の切り替わり], labels: [[文字, 補足, 指す所 [x,y,z](動く物なら t => [x,y,z]), 出る時刻, 消える時刻, 引き出し線 [右へ, 下へ]]]}
 export function overlay(c, W, t, s, st) {
   c.clearRect(0, 0, W, 1080); const boxes = [];

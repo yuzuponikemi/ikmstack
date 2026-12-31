@@ -391,6 +391,12 @@
     }
     wrap.appendChild(pager);
 
+    // Chapter video: a scene button moves the video there and plays it.
+    document.querySelectorAll(".ch-video").forEach((f) => {
+      const v = f.querySelector("video");
+      f.querySelectorAll("button[data-t]").forEach((b) => b.addEventListener("click", () => { v.currentTime = +b.dataset.t; v.play().catch(() => {}); }));
+    });
+
     enhanceFigures();
     if (idx >= 0) initQuizTracker(id);
   });

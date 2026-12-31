@@ -87,10 +87,16 @@ KaTeX はコースの `assets/katex/` に同梱する(`scripts/vendor_assets.sh`
 - 執筆者と別のエージェントが章ごとに次を点検する: 出典の追跡 / 計算・物理・数理の再導出 / 証拠のバッジと台帳の一致 / 図と本文の一致 / 教え方の重大な誤り / **記法と組版**(§2.5。節ごとの画像を実際に見る。見ていなければ「目視未実施」と記録する)。記録は `authoring/review/R-<章>.md`。
 - 2 章以上なら最後に**章間監査**(同じ事項の記述・記号・定義・記法が章をまたいで食い違っていないか。読み取り専用)を 1 体で行い、修正は 1 人の編集者がまとめて行う。
 
+### 章の動画(任意。章の査読が済んでから)
+
+各章の先頭に、ずんだもんと四国めたんが章の計算を3Dでたどる 8〜10分の動画を、頭出しのボタンつきで載せられる。
+手順は `/book-video` の「学習コースの章の動画」。まず1章だけ作り、依頼者が見てから残りの章に広げる。
+既存のコースでは、`assets/course.css` の `.ch-video` と `assets/course.js` の「Chapter video」の部分を先に写す。
+
 ### 6. 公開
 
 - 入口 `index.html` の到達目標・台帳・一次資料を埋める。
-- Artifact で公開する: `file_path` = `index.html`、`files` = `assets/*` と `chapters/C*.html`(`_template.html` は除く)。同じ `file_path` で再公開すると URL が保たれる。
+- Artifact で公開する: `file_path` = `index.html`、`files` = `assets/*` と `chapters/C*.html`(`_template.html` は除く)。動画があれば `media/*` も(1ファイル15MB、1回の送信64MBまでなので、4章分ずつに分ける)。同じ `file_path` で再公開すると URL が保たれる。
 - コースの README/REPORT に Artifact URL と現状(完成章・未完成章・未解決の台帳)を書く。
 
 ## 試作から得た教訓(統計コースの試作)

@@ -1,14 +1,15 @@
 // 台詞に合わせた3Dの場面を書き出す(声と字幕は入れない)。時刻は book-video の props(prepare.py の出力)から読む。
-// node render.mjs <props.json> shots <出力フォルダ> [場面]   0.8秒ごとの静止画と一覧
+// node render.mjs <props.json> shots <出力フォルダ> [場面]   1.2秒ごとの静止画と一覧
 // node render.mjs <props.json> video <出力フォルダ> [場面]   <場面>.mp4(30fps。次の場面へ溶かすため、終わりに0.5秒の余り)
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url'; import {spawn, execFileSync} from 'node:child_process'; import {chromium} from 'playwright-core';
 const dir = path.dirname(fileURLToPath(import.meta.url)), [, , propsFile, mode, out, only] = process.argv, TAIL = .5, FPS = 30; let sink;
 const V = JSON.parse(fs.readFileSync(propsFile)).visuals.filter(v => v.type == 'clip3d' && (!only || v.clip == only)); fs.mkdirSync(out, {recursive: true}); if (!V.length) throw Error('clip3d が無い: ' + (only || propsFile));
 const sv = http.createServer((q, r) => { if (q.method == 'POST') { const b = []; q.on('data', d => b.push(d)); q.on('end', async () => { await sink(Buffer.concat(b)); r.end('ok'); }); return; }
   const f = path.join(dir, path.normalize(q.url.split('?')[0])); if (!f.startsWith(dir) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); } r.writeHead(200, {'content-type': {html: 'text/html', js: 'text/javascript'}[f.split('.').pop()] + ';charset=utf-8'}); fs.createReadStream(f).pipe(r); }).listen(0, '127.0.0.1'); await new Promise(r => sv.on('listening', r));
-const b = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']}), p = await b.newPage({viewport: {width: 1920, height: 1080}}); let err = 0, bad = 0;
+const pre = V[0].clip.split('_')[0], own = fs.existsSync(`${dir}/ch/${pre}.js`) ? pre : '';   // 章ごとの場面のファイル
+const b = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-angle=' + ({darwin: 'metal', win32: 'd3d11'}[process.platform] ?? 'default'), '--enable-gpu', '--ignore-gpu-blocklist']}), p = await b.newPage({viewport: {width: 1920, height: 1080}}); let err = 0, bad = 0;
 p.on('console', m => ['error', 'warning'].includes(m.type()) && !m.location().url.endsWith('favicon.ico') && console.log('[page]', m.text().slice(0, 500))); p.on('pageerror', e => { err++; console.log('[err]', e.stack); });
-await p.goto(`http://127.0.0.1:${sv.address().port}/render.html`); await p.waitForFunction('window.ready', null, {timeout: 60000}); console.log(await p.evaluate('gpu')); const KEEP = await p.evaluate('KEEP');
+await p.goto(`http://127.0.0.1:${sv.address().port}/render.html${own ? '?m=' + own : ''}`); await p.waitForFunction('window.ready', null, {timeout: 60000}); console.log(await p.evaluate('gpu')); const KEEP = await p.evaluate('KEEP');
 for (const v of V) {
   const f0 = Math.round(v.from * FPS), n = Math.ceil((v.until - v.from + TAIL) * FPS), t0 = Date.now(); await p.evaluate(v => use(v), v);
   if (mode == 'shots') { const d = `${out}/${v.clip}`; fs.rmSync(d, {recursive: true, force: true}); fs.mkdirSync(d, {recursive: true}); let k = 0;

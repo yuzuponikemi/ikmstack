@@ -72,7 +72,7 @@ for prof in sorted(nc.PROFILE_SLOTS):
                 or "{COURSE_" in (root / f).read_text(encoding="utf-8")]
         check(not left, f"scaffold {prof}: no unreplaced placeholders {left}")
         if node:
-            js = (f"global.window={{}};require('{root}/assets/course-config.js');"
+            js = (f"global.window={{}};require('{root.as_posix()}/assets/course-config.js');"
                   "console.log(JSON.stringify(window.COURSE.chapters.length))")
             o = subprocess.run(["node", "-e", js], capture_output=True, text=True)
             check(o.stdout.strip() == "2", f"scaffold {prof}: course-config.js parses (2 chapters)")
@@ -84,7 +84,7 @@ for prof in sorted(nc.PROFILE_SLOTS):
 if node:
     js = ("global.window=globalThis;global.document={addEventListener(){}};"
           "window.COURSE={title:'t',hub:'h',chapters:[['C01','a','a.html'],['C02','b','b.html','todo']]};"
-          f"require('{SKILL}/assets/course.js');"
+          f"require('{SKILL.as_posix()}/assets/course.js');"
           "console.log(JSON.stringify([Object.keys(TC.MATH_MACROS).includes('\\\\Var'),TC.CHAPTERS.length]))")
     o = subprocess.run(["node", "-e", js], capture_output=True, text=True)
     check(o.stdout.strip() == "[true,1]", f"course.js: macros defined, todo chapters excluded ({o.stdout.strip()} {o.stderr.strip()[:80]})")

@@ -3,7 +3,7 @@ import {Character, COLORS} from './Character';
 import {VisualView} from './Visuals';
 import type {Props, Visual} from './types';
 
-const FONT = '"Hiragino Maru Gothic ProN", "Hiragino Kaku Gothic ProN", sans-serif';
+const FONT = '"BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Hiragino Kaku Gothic ProN", sans-serif';
 const phrase = {wordBreak: 'auto-phrase' as never, textWrap: 'balance' as never};
 
 /** 板書の見出しは、いちばん長いカタカナ語が枠(約900px)に入る大きさにする。 */
